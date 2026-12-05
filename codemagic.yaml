@@ -83,3 +83,53 @@ workflows:
     artifacts:
       - XieJian-unsigned.ipa
       - XieJian.xcarchive.tgz
+
+  # 实验工作流：只验证 rime-ice 词库能在构建机上预编译。
+  # 用 Homebrew 的 librime 1.18.0 自带 rime_deployer（不带 Lua 插件）对
+  # rime-ice 2026.06.30 跑 --build，看部署能不能成功、产物多大。
+  # 若部署因缺 Lua 组件失败，改走“从源码编带 Lua 的 macOS deployer”路线。
+  rime-data-build:
+    name: rime-data-build
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+    scripts:
+      - name: Fetch rime-ice 2026.06.30
+        script: |
+          set -e
+          mkdir -p rime && cd rime
+          curl -fL --retry 3 -o full.zip "https://github.com/iDvel/rime-ice/releases/download/2026.06.30/full.zip"
+          ls -lh full.zip
+          unzip -q full.zip -d rime-ice
+          ls rime-ice/ | head -30
+          du -sh rime-ice
+
+      - name: Install librime deployer
+        script: |
+          set -e
+          brew install librime
+          rime_deployer --version || true
+          which rime_deployer
+
+      - name: Deploy (pre-compile dictionaries)
+        script: |
+          set -e
+          cd rime
+          # user_data_dir = shared_data_dir = 源码树；产物写进 rime-ice/build/
+          time rime_deployer --build rime-ice rime-ice rime-ice/build
+          echo "=== build/ ==="
+          ls -lh rime-ice/build/ | head -40
+          echo "=== sizes ==="
+          du -sh rime-ice/build rime-ice
+          find rime-ice/build -name '*.table.bin' -o -name '*.prism.bin' | wc -l
+
+      - name: Pack built data
+        script: |
+          set -e
+          cd rime
+          tar -czf rime-ice-built.tgz rime-ice
+          ls -lh rime-ice-built.tgz
+
+    artifacts:
+      - rime/rime-ice-built.tgz
