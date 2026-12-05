@@ -110,7 +110,7 @@ final class SettingsStore: ObservableObject {
 /// 这里只补主 App 界面要用的 label / Identifiable，别再单独定义一个同名枚举
 /// （编译会报 ambiguous for type lookup，见 §3-19）。
 extension FuzzyGroup: Identifiable {
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
     /// 展示用中文标签。
     var label: String {

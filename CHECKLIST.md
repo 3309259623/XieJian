@@ -195,6 +195,12 @@ is a get-only property`）：`UIInputViewController` 的这个属性是只读的
 直接编进主 App target 后两者冲突。已删掉主 App 的重复定义，改成对
 引擎枚举的 extension（只补 `label` + `Identifiable`）；全项目扫过，
 两个 target 里这是唯一重复的顶层类型名（键盘 target 无重复）。
+20. **扩展里的 `id` 缺 `public`**（2026-12-06 Codemagic 构建 #9，
+`Archive`：`property 'id' must be declared public because it matches a
+requirement in public protocol 'Identifiable'`）：`FuzzyGroup` 是引擎里
+的 public 枚举，扩展里满足 public 协议要求的成员也得是 public。已改
+成 `public var id: String { rawValue }`（`label` 不是协议要求，内部
+访问即可，不动）。
 
 ## 4. 已验证的事
 
