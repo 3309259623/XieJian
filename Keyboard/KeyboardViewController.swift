@@ -12,7 +12,6 @@
 
 import UIKit
 import AudioToolbox
-import XieJianEngine
 
 final class KeyboardViewController: UIInputViewController {
 

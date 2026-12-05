@@ -174,6 +174,13 @@ Codemagic 构建 #3，16 个测试 15 个过，唯一失败 `testFuzzyCounterpar
 按 group path + fileRef path 逐个解析 31 个文件引用，29 个源码文件全在，
 只剩 `XieJian.app` / `XieJianKeyboard.appex` 两个产物（构建前不存在，
 正常）。
+17. **键盘入口 `import XieJianEngine` 无法解析**（2026-12-06 Codemagic
+构建 #6，`Archive`：`Unable to resolve module dependency: 'XieJianEngine'`）：
+引擎 7 个文件是直接编进主 App 与键盘扩展两个 target 的（§1 的决策），
+Xcode 工程里根本没有一个叫 XieJianEngine 的模块，`import` 无从解析。
+已删掉 `KeyboardViewController.swift` 第 15 行的 import（同 target 内
+引擎类型直接可见；全项目扫过，只有这一个文件在测试之外 import 了它，
+测试文件的 `@testable import` 不动，那是 SwiftPM 测试 target 需要的）。
 
 ## 4. 已验证的事
 
