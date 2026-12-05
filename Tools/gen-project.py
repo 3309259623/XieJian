@@ -33,11 +33,12 @@ APP_SWIFT = [
     "App/XieJianApp.swift",
     "App/Models/SettingsStore.swift",
     "App/Views/ContentView.swift",
+    "App/Views/ExperienceView.swift",
     "App/Views/SetupWizardView.swift",
     "App/Views/SettingsView.swift",
     "App/Views/VoiceSettingsView.swift",
     "App/Views/UserWordsView.swift",
-    "App/Views/AboutView.swift",
+    "App/Views/PrivacyView.swift",
     "App/Views/FAQView.swift",
 ]
 ENGINE_SWIFT = [
@@ -393,7 +394,7 @@ def main():
     app_views = group("app:Views", "Views", refs([
         "App/Views/ContentView.swift", "App/Views/SetupWizardView.swift",
         "App/Views/SettingsView.swift", "App/Views/VoiceSettingsView.swift",
-        "App/Views/UserWordsView.swift", "App/Views/AboutView.swift",
+        "App/Views/UserWordsView.swift", "App/Views/PrivacyView.swift",
         "App/Views/FAQView.swift",
     ]), path="Views")
     app_group = group("app", "App", [

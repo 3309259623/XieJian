@@ -134,6 +134,13 @@ button.applyTheme(theme)
 }
 }
 
+/// 按键字符预览开关（符号键的放大气泡）。
+func setPreviewsEnabled(_ enabled: Bool) {
+for button in allKeyButtons where button.actionID == "symbol" {
+button.showsPreview = enabled
+}
+}
+
 // MARK: 事件
 
 @objc private func keyTouchDown(_ sender: KeyButton) {

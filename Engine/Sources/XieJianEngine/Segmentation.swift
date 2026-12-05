@@ -7,7 +7,11 @@ struct Segmentation {
     /// 不完整末音节（如输入 "zhongg" 的 "g"），没有时为 nil。
     let incompleteTail: String?
     /// 切分分数：音节越少分越高（-0.1 × 音节数），同音节数时覆盖字母越多
-    /// 分越高（+0.01 × 已覆盖字母数，即偏向长音节），带不完整尾巴再 -0.05。
+    /// 分越高（+0.01 × 已覆盖字母数，即偏向长音节），带不完整尾巴再 -0.12。
+    /// 尾巴必须比补一个完整音节更贵（最贵的完整音节是 1 字母音节，-0.09），
+    /// 否则不完整切分会排在完整切分前面：0.1.0 里尾巴只 -0.05，"xiejian" 的
+    /// [xie]+尾巴"jian"（-0.12）压过了 [xie, jian]（-0.13），精确词的切分
+    /// 不是首选。
     /// 覆盖项很关键：同轮次、同音节数的切法很多（beam 宽只有 8），没有它
     /// 正确的切法可能因生成顺序靠后被截掉（例如 "xiejianshurufa" 的
     /// [xie, jian, shu, ru] 会被 [xi, e, ji, a] 这类短音节切法挤出去）。
@@ -116,11 +120,13 @@ struct SegmentationEngine {
                 // 尾巴本身也是音节开头时，保留“不完整末音节”这条路。
                 // （即使它同时是个完整音节，例如 "gu" 既是音节又是 "guo" 的开头，
                 // 两条路都要留，候选生成时会分别展开。）
+                // 尾巴惩罚 -0.12：必须比补一个完整音节贵（见本文件顶部注释），
+                // 否则不完整切分会排在完整切分前面。
                 if allowIncompleteTail, syllablePrefixes.contains(remaining) {
                     next.append(BeamEntry(
                         pos: entry.pos,
                         seq: entry.seq,
-                        score: entry.score - 0.05,
+                        score: entry.score - 0.12,
                         tail: remaining
                     ))
                 }

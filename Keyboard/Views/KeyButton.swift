@@ -1,6 +1,6 @@
 // KeyButton.swift
 // 写简键盘 — 单个按键（UIButton 子类）
-// 职责：按键外观（深色/浅色主题、圆角 6pt）、按下变亮、字母键上方放大预览。
+// 职责：按键外观（液态玻璃 / 深色 / 浅色主题、圆角 6pt）、按下变亮、字母键上方放大预览。
 // 预览用 isHighlighted 驱动：UIButton 在触摸按下/松开时自动切换
 // isHighlighted，所以不需要自己接管 touches，预览与系统键盘行为一致。
 
@@ -8,34 +8,53 @@ import UIKit
 
 // MARK: - 主题
 
-/// 键盘主题。颜色全部按任务给定的色值，写死在这里，不读任何外部主题文件。
+/// 键盘主题。深色/浅色按任务给定的色值写死；液态玻璃（glass）用半透明
+/// 动态色 + 系统材质，随系统浅色/深色自适应（0.2.0 起默认）。
 enum KeyboardTheme: String {
+    case glass
     case dark
     case light
 
-    /// 主 App 存的是 "dark" / "light" 字符串，其他值一律按深色处理。
+    /// 主 App 存的是 "glass" / "dark" / "light" 字符串，其他值一律按液态玻璃处理。
     init(themeName: String) {
-        self = themeName == "light" ? .light : .dark
+        switch themeName {
+        case "light": self = .light
+        case "dark": self = .dark
+        default: self = .glass
+        }
     }
 
     var keyboardBackground: UIColor {
         switch self {
+        case .glass: return .clear // 背景由 UIVisualEffectView 的材质提供
         case .dark: return UIColor.rgb(0x0A, 0x0A, 0x0A)
         case .light: return UIColor.rgb(0xD1, 0xD5, 0xDB)
         }
     }
 
-    /// 字母键背景（深色 #3E3E42 / 浅色 #FFFFFF）。空格键与字母键同色。
+    /// 字母键背景（深色 #3E3E42 / 浅色 #FFFFFF；玻璃：半透明白，随系统深浅自适应）。
     var letterKeyBackground: UIColor {
         switch self {
+        case .glass:
+            return UIColor { traitCollection in
+                traitCollection.userInterfaceStyle == .dark
+                    ? UIColor(white: 1.0, alpha: 0.20)
+                    : UIColor(white: 1.0, alpha: 0.60)
+            }
         case .dark: return UIColor.rgb(0x3E, 0x3E, 0x42)
         case .light: return .white
         }
     }
 
-    /// 功能键背景（⇧ / ⌫ / 123 / 🌐 / ⏎ 等，深色 #2A2A2E / 浅色 #ACB0B7）。
+    /// 功能键背景（⇧ / ⌫ / 123 / ⏎ 等，深色 #2A2A2E / 浅色 #ACB0B7；玻璃：半透明灰）。
     var functionKeyBackground: UIColor {
         switch self {
+        case .glass:
+            return UIColor { traitCollection in
+                traitCollection.userInterfaceStyle == .dark
+                    ? UIColor(white: 1.0, alpha: 0.12)
+                    : UIColor(white: 0.0, alpha: 0.10)
+            }
         case .dark: return UIColor.rgb(0x2A, 0x2A, 0x2E)
         case .light: return UIColor.rgb(0xAC, 0xB0, 0xB7)
         }
@@ -44,6 +63,12 @@ enum KeyboardTheme: String {
     /// 按下时的变亮色。
     var letterKeyHighlightedBackground: UIColor {
         switch self {
+        case .glass:
+            return UIColor { traitCollection in
+                traitCollection.userInterfaceStyle == .dark
+                    ? UIColor(white: 1.0, alpha: 0.35)
+                    : UIColor(white: 1.0, alpha: 0.85)
+            }
         case .dark: return UIColor.rgb(0x6E, 0x6E, 0x73)
         case .light: return UIColor.rgb(0xE5, 0xE7, 0xEB)
         }
@@ -51,6 +76,12 @@ enum KeyboardTheme: String {
 
     var functionKeyHighlightedBackground: UIColor {
         switch self {
+        case .glass:
+            return UIColor { traitCollection in
+                traitCollection.userInterfaceStyle == .dark
+                    ? UIColor(white: 1.0, alpha: 0.22)
+                    : UIColor(white: 0.0, alpha: 0.18)
+            }
         case .dark: return UIColor.rgb(0x4A, 0x4A, 0x4E)
         case .light: return UIColor.rgb(0x9C, 0xA3, 0xAF)
         }
@@ -58,12 +89,13 @@ enum KeyboardTheme: String {
 
     var keyTextColor: UIColor {
         switch self {
+        case .glass: return .label
         case .dark: return .white
         case .light: return .black
         }
     }
 
-    /// 候选栏背景与键盘背景同色。
+    /// 候选栏背景与键盘背景同色（玻璃：透明，材质在键盘根视图上）。
     var candidateBackground: UIColor { keyboardBackground }
 
     var candidateTextColor: UIColor { keyTextColor }
@@ -71,6 +103,7 @@ enum KeyboardTheme: String {
     /// 音节切分小字（深色 #8E8E93）。
     var syllableTextColor: UIColor {
         switch self {
+        case .glass: return .secondaryLabel
         case .dark: return UIColor.rgb(0x8E, 0x8E, 0x93)
         case .light: return UIColor.rgb(0x6B, 0x72, 0x80)
         }
@@ -79,6 +112,7 @@ enum KeyboardTheme: String {
     /// 放大预览气泡的背景：比按键再亮一档。
     var previewBackground: UIColor {
         switch self {
+        case .glass: return .systemBackground
         case .dark: return UIColor.rgb(0x5A, 0x5A, 0x5E)
         case .light: return .white
         }
@@ -89,6 +123,7 @@ enum KeyboardTheme: String {
     /// 次要文字（空格键右下角小“拼”字、灰色麦克风）。
     var secondaryTextColor: UIColor {
         switch self {
+        case .glass: return .secondaryLabel
         case .dark: return UIColor.rgb(0xC7, 0xC7, 0xCC)
         case .light: return UIColor.rgb(0x4B, 0x55, 0x63)
         }
@@ -107,19 +142,19 @@ final class KeyButton: UIButton {
 
     enum Kind {
         case letter    // 字母键 / 数字符号键：字母键背景
-        case function  // ⇧ / ⌫ / 123 / 🌐 / ⏎ / ABC：功能键背景
+        case function  // ⇧ / ⌫ / 123 / ⏎ / ABC：功能键背景
         case space     // 空格键：与字母键同色，字号小一档
     }
 
     /// 调用方用它区分按键身份（"letter" / "backspace" / "return" / "shift" /
-    /// "numbers" / "emoji" / "space" / "globe" / "mic" / "punct" / "symbol" / "abc"）。
+    /// "numbers" / "emoji" / "space" / "symbol" / "abc"）。
     var actionID: String = ""
 
     /// 按下时要上屏/送入 buffer 的值。字母键是小写字母，符号键是符号本身。
     var keyValue: String = ""
 
     /// 是否在按下时弹出上方放大预览。字母、符号、数字键为 true，
-    /// ⇧ / ⌫ / 123 / 🌐 / ⏎ / 空格 / 表情键为 false（与系统键盘一致）。
+    /// ⇧ / ⌫ / 123 / ⏎ / 空格 / 表情键为 false（与系统键盘一致）。
     var showsPreview: Bool = true
 
     private var kind: Kind = .letter

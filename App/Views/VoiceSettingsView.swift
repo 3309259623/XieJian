@@ -14,7 +14,7 @@ struct VoiceSettingsView: View {
                         Text("语音输入第二阶段推出")
                             .font(.headline)
                             .foregroundColor(Theme.text(isDark: settings.isDark))
-                        Text("第一版 0.1.0 不含语音输入。本页先把开关和权限备好，语音功能推出后不用再走一遍授权。")
+                        Text("0.2.0 不含语音输入。本页先把开关和权限备好，语音功能推出后不用再走一遍授权。")
                             .font(.subheadline)
                             .foregroundColor(Theme.secondary)
                         Toggle("语音输入", isOn: $settings.voiceEnabled)

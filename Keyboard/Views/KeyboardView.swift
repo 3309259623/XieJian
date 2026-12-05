@@ -1,8 +1,13 @@
 // KeyboardView.swift
 // 写简键盘 — 键盘本体视图（UIKit）
 // 结构（自上而下）：候选栏（CandidateBarView，40pt）→ 字母区 / 数字符号页
-// （SymbolsView，二者切换显示）→ 底行（123 / 😀 / 空格 / ⏎）→ 窄条
-// （左下角 🌐 切换键盘，右下角 🎙 麦克风）。
+// （SymbolsView，二者切换显示）。布局照原生键盘：
+//   第 1 行 10 个字母，第 2 行 9 个字母（左右缩进），
+//   第 3 行 ⇧ + 7 个字母 + ⌫，底行 123 / 😀 / 空格 / ⏎。
+// 没有第 5 行：地球仪与麦克风由 iOS 26+ 键盘下方的系统底座提供，
+// 键盘自己不再画一排（0.1.0 的黑底窄条与系统底座重复、格格不入）。
+// 背景是液态玻璃：iOS 26+ 用 UIGlassEffect，低版本用系统材质；
+// 按键用半透明动态色，随系统浅色/深色自适应。
 // 本视图只负责排键、主题和把按键事件转发给 KeyboardViewController；
 // 不持有引擎、不读写设置、不直接碰 textDocumentProxy。
 
@@ -19,15 +24,12 @@ protocol KeyboardViewDelegate: AnyObject {
     /// 任意按键按下（touchDown）时调一次，供控制器播放按键音 / 震动。
     func keyboardViewDidPressAnyKey(_ view: KeyboardView)
     func keyboardView(_ view: KeyboardView, didTapLetter letter: String)
-    func keyboardView(_ view: KeyboardView, didTapPunctuation punct: String)
     func keyboardViewDidTapSpace(_ view: KeyboardView)
     func keyboardViewDidTapReturn(_ view: KeyboardView)
     func keyboardViewDidTapShift(_ view: KeyboardView)
     func keyboardViewDidTapNumbersToggle(_ view: KeyboardView)
     func keyboardViewDidTapEmojiButton(_ view: KeyboardView)
     func keyboardView(_ view: KeyboardView, didSelectEmoji emoji: String)
-    func keyboardViewDidTapGlobe(_ view: KeyboardView)
-    func keyboardViewDidTapMicrophone(_ view: KeyboardView)
     /// 退格按下（长按计时从这里开始）。
     func keyboardViewBackspaceTouchDown(_ view: KeyboardView)
     /// 退格松开 / 滑出 / 取消（长按计时到这里结束）。
@@ -36,6 +38,16 @@ protocol KeyboardViewDelegate: AnyObject {
     func keyboardViewDidTapBackspace(_ view: KeyboardView)
     func keyboardView(_ view: KeyboardView, didTapSymbol symbol: String)
     func keyboardViewDidTapSymbolsABC(_ view: KeyboardView)
+    /// 首排字母键上滑输入数字（Q→1 … P→0），letter 为原字母，digit 为数字。
+    func keyboardView(_ view: KeyboardView, didSwipeUpOnLetter letter: String, digit: String)
+    /// 空格左侧常驻标点键（设置里开时才有）。
+    func keyboardView(_ view: KeyboardView, didTapSpacePunct punct: String)
+    /// 退格键左滑：清空待上屏的拼音串。
+    func keyboardViewDidSwipeLeftOnBackspace(_ view: KeyboardView)
+    /// 长按空格移光标（设置里开时才有）：按下开始、横滑移动、松开结束。
+    func keyboardViewSpaceLongPressBegan(_ view: KeyboardView)
+    func keyboardViewSpacePanChanged(_ view: KeyboardView, translationX: CGFloat)
+    func keyboardViewSpaceLongPressEnded(_ view: KeyboardView)
 }
 
 final class KeyboardView: UIView {
@@ -47,7 +59,7 @@ final class KeyboardView: UIView {
     let candidateBarView = CandidateBarView()
     let symbolsView = SymbolsView()
 
-    private var theme: KeyboardTheme = .dark
+    private var theme: KeyboardTheme = .glass
     private var shiftState: ShiftState = .lower
 
     private var allKeyButtons: [KeyButton] = []
@@ -55,8 +67,32 @@ final class KeyboardView: UIView {
     private var shiftButton: KeyButton!
     private var numbersButton: KeyButton!
     private var bottomReturnButton: KeyButton!
-    private var micButton: KeyButton!
+    private var spaceButton: KeyButton!
+    private var backspaceButton: KeyButton!
     private var spacePinLabel: UILabel!
+    private var bottomRow: UIStackView!
+    /// 底行宽度约束（每次重建底行时先停用旧的，避免残留约束冲突）。
+    private var bottomRowConstraints: [NSLayoutConstraint] = []
+
+    /// 显示左下角表情键（设置）；关了隐藏表情键，空格自动加宽。
+    private var showEmojiKey = true
+    /// 空格左侧常驻标点键（设置）："off" / "，" / "。"。
+    private var spacePunctKey = "off"
+    private var swipeUpDigitsEnabled = false
+    private var spaceCursorEnabled = false
+    private var swipeUpRecognizers: [UISwipeGestureRecognizer] = []
+    private var spaceLongPressRecognizer: UILongPressGestureRecognizer?
+    private var spacePanRecognizer: UIPanGestureRecognizer?
+
+    /// 首排字母键上滑出的数字（Q→1 … P→0）。
+    private static let swipeUpDigits: [String: String] = [
+        "Q": "1", "W": "2", "E": "3", "R": "4", "T": "5",
+        "Y": "6", "U": "7", "I": "8", "O": "9", "P": "0",
+    ]
+
+    /// 液态玻璃背景（iOS 26+ 为 UIGlassEffect，低版本为系统材质）；
+    /// 非玻璃主题时隐藏，背景色由主题提供。
+    private let backgroundEffectView = KeyboardView.makeBackgroundEffectView()
 
     private let lettersStackView = UIStackView()
     private let emojiOverlayView = UIView()
@@ -76,7 +112,10 @@ final class KeyboardView: UIView {
         symbolsView.delegate = self
         buildLayout()
         buildEmojiPanel()
-        applyTheme(.dark)
+        applyTheme(.glass)
+        // 初始即小写：字母键创建时标题是大写，不调一次会一直显示大写
+        // （0.1.0 真机上字母全是大写，与原生小写不一致）。
+        setShiftState(.lower)
     }
 
     required init?(coder: NSCoder) {
@@ -87,6 +126,16 @@ final class KeyboardView: UIView {
 
     private func buildLayout() {
         candidateBarView.translatesAutoresizingMaskIntoConstraints = false
+
+        // 液态玻璃背景垫在最下层（只在玻璃主题时显示，见 applyTheme）。
+        backgroundEffectView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(backgroundEffectView)
+        NSLayoutConstraint.activate([
+            backgroundEffectView.topAnchor.constraint(equalTo: topAnchor),
+            backgroundEffectView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            backgroundEffectView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            backgroundEffectView.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
 
         // 内容区：字母区与符号页叠在一起，切换时只改 isHidden。
         let contentView = UIView()
@@ -113,26 +162,18 @@ final class KeyboardView: UIView {
         lettersStackView.addArrangedSubview(makeRow1())
         lettersStackView.addArrangedSubview(makeRow2())
         lettersStackView.addArrangedSubview(makeRow3())
-        lettersStackView.addArrangedSubview(makeBottomRow())
+        // 底行单独建一个栈，表情键 / 常驻标点键开关变了就重填内容（不重建整键盘）。
+        let bottomRow = UIStackView()
+        bottomRow.axis = .horizontal
+        bottomRow.spacing = 5
+        bottomRow.distribution = .fill
+        self.bottomRow = bottomRow
+        lettersStackView.addArrangedSubview(bottomRow)
+        fillBottomRow()
 
-        // 底部窄条：左下角 🌐，右下角 🎙。
-        let globeButton = makeKey(title: "🌐", kind: .function, actionID: "globe",
-                                  keyValue: "🌐", showsPreview: false)
-        globeButton.titleLabel?.font = UIFont.systemFont(ofSize: 20, weight: .regular)
-        globeButton.widthAnchor.constraint(equalToConstant: 48).isActive = true
-        let micButton = makeKey(title: "🎙", kind: .function, actionID: "mic",
-                                keyValue: "🎙", showsPreview: false)
-        micButton.titleLabel?.font = UIFont.systemFont(ofSize: 20, weight: .regular)
-        micButton.widthAnchor.constraint(equalToConstant: 48).isActive = true
-        self.micButton = micButton
-        setMicrophoneEnabled(false) // 第一版语音未做：灰色图标，点一下只弹提示。
-        let spacer = UIView()
-        let stripStack = UIStackView(arrangedSubviews: [globeButton, spacer, micButton])
-        stripStack.axis = .horizontal
-        stripStack.spacing = 6
-        stripStack.translatesAutoresizingMaskIntoConstraints = false
+        // 没有底部窄条：地球仪与麦克风在 iOS 26+ 系统底座里，不再自己画一排。
 
-        let mainStack = UIStackView(arrangedSubviews: [candidateBarView, contentView, stripStack])
+        let mainStack = UIStackView(arrangedSubviews: [candidateBarView, contentView])
         mainStack.axis = .vertical
         mainStack.spacing = 6
         mainStack.translatesAutoresizingMaskIntoConstraints = false
@@ -143,32 +184,38 @@ final class KeyboardView: UIView {
             mainStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
             mainStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
             candidateBarView.heightAnchor.constraint(equalToConstant: 40),
-            stripStack.heightAnchor.constraint(equalToConstant: 30),
         ])
     }
 
-    // 第 1 行：Q W E R T Y U I O P + ⌫（⌫ 为 1.5 倍宽）。
+    /// 液态玻璃背景：iOS 26+ 用 UIGlassEffect，低版本退回系统材质。
+    private static func makeBackgroundEffectView() -> UIVisualEffectView {
+        if #available(iOS 26.0, *) {
+            return UIVisualEffectView(effect: UIGlassEffect())
+        } else {
+            return UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
+        }
+    }
+
+    // 第 1 行：Q W E R T Y U I O P（10 个字母，与原生一致）。
+    // 每个字母键挂一个上滑手势（开关在设置里，默认关）：上滑出数字 Q→1 … P→0。
     private func makeRow1() -> UIStackView {
         let row = UIStackView()
         row.axis = .horizontal
         row.spacing = 5
         row.distribution = .fill
-        var anchor: KeyButton?
         for letter in ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"] {
             let button = makeLetterButton(letter: letter)
-            if anchor == nil { anchor = button }
+            let swipeUp = UISwipeGestureRecognizer(target: self, action: #selector(swipeUpOnLetter(_:)))
+            swipeUp.direction = .up
+            swipeUp.isEnabled = swipeUpDigitsEnabled
+            button.addGestureRecognizer(swipeUp)
+            swipeUpRecognizers.append(swipeUp)
             row.addArrangedSubview(button)
-        }
-        let backspace = makeKey(title: "⌫", kind: .function, actionID: "backspace",
-                                keyValue: "⌫", showsPreview: false)
-        row.addArrangedSubview(backspace)
-        if let anchor {
-            backspace.widthAnchor.constraint(equalTo: anchor.widthAnchor, multiplier: 1.5).isActive = true
         }
         return row
     }
 
-    // 第 2 行：A S D F G H J K L + ⏎（⏎ 为 1.5 倍宽），左右各缩进 12pt。
+    // 第 2 行：A S D F G H J K L（9 个字母），左右各缩进 12pt。
     private func makeRow2() -> UIStackView {
         let row = UIStackView()
         row.axis = .horizontal
@@ -176,22 +223,13 @@ final class KeyboardView: UIView {
         row.distribution = .fill
         row.isLayoutMarginsRelativeArrangement = true
         row.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12)
-        var anchor: KeyButton?
         for letter in ["A", "S", "D", "F", "G", "H", "J", "K", "L"] {
-            let button = makeLetterButton(letter: letter)
-            if anchor == nil { anchor = button }
-            row.addArrangedSubview(button)
-        }
-        let returnButton = makeKey(title: "⏎", kind: .function, actionID: "return",
-                                   keyValue: "⏎", showsPreview: false)
-        row.addArrangedSubview(returnButton)
-        if let anchor {
-            returnButton.widthAnchor.constraint(equalTo: anchor.widthAnchor, multiplier: 1.5).isActive = true
+            row.addArrangedSubview(makeLetterButton(letter: letter))
         }
         return row
     }
 
-    // 第 3 行：⇧ + Z X C V B N M + ， 。 ？（⇧ 为 1.5 倍宽）。
+    // 第 3 行：⇧ + Z X C V B N M + ⌫（⇧ 与 ⌫ 各为 1.5 倍宽）。
     private func makeRow3() -> UIStackView {
         let row = UIStackView()
         row.axis = .horizontal
@@ -207,38 +245,58 @@ final class KeyboardView: UIView {
             if anchor == nil { anchor = button }
             row.addArrangedSubview(button)
         }
-        for punct in ["，", "。", "？"] {
-            let button = makeKey(title: punct, kind: .letter, actionID: "punct",
-                                 keyValue: punct, showsPreview: true)
-            row.addArrangedSubview(button)
-        }
+        let backspace = makeKey(title: "⌫", kind: .function, actionID: "backspace",
+                                keyValue: "⌫", showsPreview: false)
+        backspaceButton = backspace
+        row.addArrangedSubview(backspace)
+        // 退格左滑清空待上屏拼音（手势认出后会取消点按，不会多删一个）。
+        let swipeLeft = UISwipeGestureRecognizer(target: self, action: #selector(swipeLeftOnBackspace(_:)))
+        swipeLeft.direction = .left
+        backspace.addGestureRecognizer(swipeLeft)
         if let anchor {
             shift.widthAnchor.constraint(equalTo: anchor.widthAnchor, multiplier: 1.5).isActive = true
+            backspace.widthAnchor.constraint(equalTo: anchor.widthAnchor, multiplier: 1.5).isActive = true
         }
         return row
     }
 
-    // 底行：123，😀，空格（最宽），⏎/发送。
-    private func makeBottomRow() -> UIStackView {
-        let row = UIStackView()
-        row.axis = .horizontal
-        row.spacing = 5
-        row.distribution = .fill
+    // 底行：123，😀（可隐藏），空格（最宽，空白键面只留右下角小“拼”字），⏎/发送。
+    // 常驻标点键开时插在空格左侧（，/。）。重填前先清掉旧按钮与旧宽度约束。
+    private func fillBottomRow() {
+        NSLayoutConstraint.deactivate(bottomRowConstraints)
+        bottomRowConstraints = []
+        for subview in bottomRow.arrangedSubviews {
+            bottomRow.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
 
         let numbers = makeKey(title: "123", kind: .function, actionID: "numbers",
                               keyValue: "123", showsPreview: false)
         numbersButton = numbers
-        row.addArrangedSubview(numbers)
+        bottomRow.addArrangedSubview(numbers)
 
-        let emoji = makeKey(title: "😀", kind: .function, actionID: "emoji",
-                            keyValue: "😀", showsPreview: false)
-        emoji.titleLabel?.font = UIFont.systemFont(ofSize: 20, weight: .regular)
-        row.addArrangedSubview(emoji)
+        if showEmojiKey {
+            let emoji = makeKey(title: "😀", kind: .function, actionID: "emoji",
+                                keyValue: "😀", showsPreview: false)
+            emoji.titleLabel?.font = UIFont.systemFont(ofSize: 20, weight: .regular)
+            bottomRow.addArrangedSubview(emoji)
+            bottomRowConstraints.append(
+                emoji.widthAnchor.constraint(equalTo: numbers.widthAnchor))
+        }
 
-        let space = makeKey(title: "空格", kind: .space, actionID: "space",
+        if spacePunctKey != "off" {
+            let punct = makeKey(title: spacePunctKey, kind: .letter, actionID: "spacePunct",
+                                keyValue: spacePunctKey, showsPreview: true)
+            bottomRow.addArrangedSubview(punct)
+            bottomRowConstraints.append(
+                punct.widthAnchor.constraint(equalTo: numbers.widthAnchor))
+        }
+
+        let space = makeKey(title: "", kind: .space, actionID: "space",
                             keyValue: " ", showsPreview: false)
-        row.addArrangedSubview(space)
-        // 空格键右下角的小“拼”字。
+        spaceButton = space
+        bottomRow.addArrangedSubview(space)
+        // 空格键右下角的小“拼”字（与原生空格键的“拼”标注一致）。
         let pinLabel = UILabel()
         pinLabel.text = "拼"
         pinLabel.font = UIFont.systemFont(ofSize: 9, weight: .regular)
@@ -249,17 +307,32 @@ final class KeyboardView: UIView {
             pinLabel.bottomAnchor.constraint(equalTo: space.bottomAnchor, constant: -2),
         ])
         spacePinLabel = pinLabel
+        // 长按空格移光标（开关在设置里）：长按 0.5s 进入移光标模式，再横滑挪光标。
+        let longPress = UILongPressGestureRecognizer(target: self, action: #selector(spaceLongPress(_:)))
+        longPress.minimumPressDuration = 0.5
+        longPress.isEnabled = spaceCursorEnabled
+        space.addGestureRecognizer(longPress)
+        spaceLongPressRecognizer = longPress
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(spacePan(_:)))
+        pan.isEnabled = spaceCursorEnabled
+        space.addGestureRecognizer(pan)
+        spacePanRecognizer = pan
 
-        let returnButton = makeKey(title: "换行", kind: .function, actionID: "return",
+        let returnButton = makeKey(title: "⏎", kind: .function, actionID: "return",
                                    keyValue: "⏎", showsPreview: false)
         bottomReturnButton = returnButton
-        row.addArrangedSubview(returnButton)
+        bottomRow.addArrangedSubview(returnButton)
 
-        // 宽度比：123 : 😀 : 空格 : ⏎ = 1 : 1 : 4 : 1.8。
-        emoji.widthAnchor.constraint(equalTo: numbers.widthAnchor).isActive = true
-        space.widthAnchor.constraint(equalTo: numbers.widthAnchor, multiplier: 4).isActive = true
-        returnButton.widthAnchor.constraint(equalTo: numbers.widthAnchor, multiplier: 1.8).isActive = true
-        return row
+        // 宽度比：123 : 😀 : 空格 : ⏎ = 1 : 1 : 4 : 1.8；
+        // 表情键隐藏时空格 +1，常驻标点键出现时空格 −1（标点键占 1）。
+        var spaceMultiplier: CGFloat = 4
+        if !showEmojiKey { spaceMultiplier += 1 }
+        if spacePunctKey != "off" { spaceMultiplier -= 1 }
+        bottomRowConstraints.append(contentsOf: [
+            space.widthAnchor.constraint(equalTo: numbers.widthAnchor, multiplier: spaceMultiplier),
+            returnButton.widthAnchor.constraint(equalTo: numbers.widthAnchor, multiplier: 1.8),
+        ])
+        NSLayoutConstraint.activate(bottomRowConstraints)
     }
 
     private func makeLetterButton(letter: String) -> KeyButton {
@@ -386,15 +459,11 @@ final class KeyboardView: UIView {
         bottomReturnButton.updateTitle(title)
     }
 
-    /// 麦克风是否可用。第一版语音未做，始终传 false：图标灰色。
-    /// 第二阶段赋上真正的语音启动闭包后，控制器传 true 恢复正常颜色。
-    func setMicrophoneEnabled(_ enabled: Bool) {
-        micButton.alpha = enabled ? 1.0 : 0.55
-    }
-
     func applyTheme(_ theme: KeyboardTheme) {
         self.theme = theme
         backgroundColor = theme.keyboardBackground
+        // 液态玻璃主题才显示材质背景；深色/浅色用不透明背景色。
+        backgroundEffectView.isHidden = theme != .glass
         candidateBarView.applyTheme(theme)
         symbolsView.applyTheme(theme)
         symbolsView.onKeyPressFeedback = { [weak self] in
@@ -406,6 +475,45 @@ final class KeyboardView: UIView {
         }
         spacePinLabel.textColor = theme.secondaryTextColor
         emojiCardView.backgroundColor = theme.functionKeyBackground
+    }
+
+    // MARK: - 设置驱动的布局开关（控制器在 applySettings 里调）
+
+    /// 按键字符预览（点按字母键弹出放大气泡），关了只留长按派生符号时的气泡。
+    func setKeyPreviewsEnabled(_ enabled: Bool) {
+        for button in allKeyButtons where button.actionID == "letter" || button.actionID == "symbol" {
+            button.showsPreview = enabled
+        }
+        symbolsView.setPreviewsEnabled(enabled)
+    }
+
+    /// 显示 / 隐藏左下角表情键（隐藏后底行重填，空格自动加宽）。
+    func setEmojiKeyVisible(_ visible: Bool) {
+        guard visible != showEmojiKey else { return }
+        showEmojiKey = visible
+        fillBottomRow()
+    }
+
+    /// 空格左侧常驻标点键（"off" / "，" / "。"），变了重填底行。
+    func setSpacePunctKey(_ punct: String) {
+        guard punct != spacePunctKey else { return }
+        spacePunctKey = punct
+        fillBottomRow()
+    }
+
+    /// 首排按键上滑输入数字的开关。
+    func setSwipeUpDigitsEnabled(_ enabled: Bool) {
+        swipeUpDigitsEnabled = enabled
+        for recognizer in swipeUpRecognizers {
+            recognizer.isEnabled = enabled
+        }
+    }
+
+    /// 输入中长按空格移动拼音光标的开关。
+    func setSpaceCursorEnabled(_ enabled: Bool) {
+        spaceCursorEnabled = enabled
+        spaceLongPressRecognizer?.isEnabled = enabled
+        spacePanRecognizer?.isEnabled = enabled
     }
 
     // MARK: 按键事件
@@ -421,8 +529,6 @@ final class KeyboardView: UIView {
         switch sender.actionID {
         case "letter":
             delegate?.keyboardView(self, didTapLetter: sender.keyValue)
-        case "punct":
-            delegate?.keyboardView(self, didTapPunctuation: sender.keyValue)
         case "space":
             delegate?.keyboardViewDidTapSpace(self)
         case "return":
@@ -433,16 +539,43 @@ final class KeyboardView: UIView {
             delegate?.keyboardViewDidTapNumbersToggle(self)
         case "emoji":
             delegate?.keyboardViewDidTapEmojiButton(self)
-        case "globe":
-            delegate?.keyboardViewDidTapGlobe(self)
-        case "mic":
-            delegate?.keyboardViewDidTapMicrophone(self)
+        case "spacePunct":
+            delegate?.keyboardView(self, didTapSpacePunct: sender.keyValue)
         case "backspace":
             delegate?.keyboardViewDidTapBackspace(self)
             delegate?.keyboardViewBackspaceTouchUp(self)
         default:
             break
         }
+    }
+
+    // MARK: - 手势
+
+    @objc private func swipeUpOnLetter(_ recognizer: UISwipeGestureRecognizer) {
+        guard let button = recognizer.view as? KeyButton,
+              let digit = Self.swipeUpDigits[button.keyValue] else { return }
+        delegate?.keyboardView(self, didSwipeUpOnLetter: button.keyValue, digit: digit)
+    }
+
+    @objc private func swipeLeftOnBackspace(_ recognizer: UISwipeGestureRecognizer) {
+        delegate?.keyboardViewDidSwipeLeftOnBackspace(self)
+    }
+
+    @objc private func spaceLongPress(_ recognizer: UILongPressGestureRecognizer) {
+        switch recognizer.state {
+        case .began:
+            delegate?.keyboardViewSpaceLongPressBegan(self)
+        case .ended, .cancelled, .failed:
+            delegate?.keyboardViewSpaceLongPressEnded(self)
+        default:
+            break
+        }
+    }
+
+    @objc private func spacePan(_ recognizer: UIPanGestureRecognizer) {
+        guard let space = spaceButton else { return }
+        let translationX = recognizer.translation(in: space).x
+        delegate?.keyboardViewSpacePanChanged(self, translationX: translationX)
     }
 
     @objc private func keyTouchCancelled(_ sender: KeyButton) {

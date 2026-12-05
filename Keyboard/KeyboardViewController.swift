@@ -5,10 +5,15 @@
 //     键盘仍能弹出）；
 //   - 每次出现时重读 App Group 里的设置并同步给引擎；
 //   - 维护拼音输入串 buffer，驱动候选栏与展开列表；
-//   - 处理空格 / 退格（长按连续删）/ 回车 / ⇧ / 123 / 表情 / 🌐 / 🎙；
+//   - 正在输入的拼音以 marked text 显示在输入框里（与原生键盘一致），
+//     候选栏只排候选词；
+//   - 处理空格 / 退格（长按连续删）/ 回车 / ⇧ / 123 / 表情；
 //   - 按键音、震动、心跳（viewDidAppear 写 heartbeat.json）。
 // 不做的事：不联网、不建后台线程、不放图片资源、不引用任何私有 API、
 // 不引用 Rime / Hamster 的任何东西。
+// 布局照原生键盘（第 1 行 10 字母、第 2 行 9 字母、第 3 行 ⇧+7 字母+⌫、
+// 底行 123/表情/空格/⏎），背景液态玻璃；地球仪与麦克风由 iOS 26+ 的
+// 系统底座提供，键盘不自己画（0.1.0 的做法与底座重复、格格不入）。
 
 import UIKit
 import AudioToolbox
@@ -18,12 +23,13 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: - 常量
 
     private static let appGroupIdentifier = "group.dev.xiejian.app.XieJian"
-    private static let version = "0.1.0"
+    private static let version = "0.2.0"
 
     // MARK: - 第二阶段接口
 
-    /// 语音输入启动闭包。第一版为 nil：点 🎙 只弹提示“语音输入第二阶段推出”。
-    /// 第二阶段把真正的语音启动闭包赋到这里即可，麦克风图标随之恢复正常颜色。
+    /// 语音输入启动闭包。第二阶段把真正的语音启动闭包赋到这里；入口不在键盘上
+    /// （0.2.0 起键盘不再画麦克风键，切换键盘与听写由 iOS 26+ 系统底座提供），
+    /// 由主 App 的语音设置页或后续约定的入口触发。
     var dictationHandler: (() -> Void)?
 
     // MARK: - 状态
@@ -35,17 +41,45 @@ final class KeyboardViewController: UIInputViewController {
     private var candidates: [Candidate] = []
 
     private var keySoundEnabled = false
-    private var hapticsEnabled = true
+    /// 按键震动样式："off" / "light"（轻柔）/ "crisp"（清脆）。
+    private var hapticStyle = "light"
+    /// 按键震动强度 0.0–1.0。
+    private var hapticIntensity: Double = 0.65
     private var maxCandidates = 50
     /// 候选栏一次显示几个候选词（设置页 5 / 8 / 10，默认 8）；
     /// 与 maxCandidates（引擎返回上限，展开列表用）是两个键，别混。
     private var candidateBarCount = 8
-    private var theme: KeyboardTheme = .dark
+    /// 候选字号："standard" / "large" / "xlarge"。
+    private var candidateFontSize = "standard"
+    private var theme: KeyboardTheme = .glass
     private var shiftState: ShiftState = .lower
     private var isShowingSymbols = false
 
-    /// 重用一个震动实例：不要每键都 new 一个。
-    private let impactGenerator = UIImpactFeedbackGenerator(style: .light)
+    /// 拼音输入串里的光标位置（字符偏移，0...buffer.count；默认在末尾）。
+    /// 长按空格移光标时改它；字母进串、退格删字都按它走。
+    private var bufferCursor = 0
+    /// 上一次点空格的时间（连按两次空格输入句号用）。
+    private var lastSpaceTap: Date?
+    private var doubleSpacePeriodEnabled = true
+    private var autoCloseBracketsEnabled = false
+    private var swipeUpDigitsEnabled = false
+    private var longPressSpaceCursorEnabled = false
+    private var backspaceSwipeHapticEnabled = true
+    /// 是否正在长按空格移光标（手势进行中，点按空格不触发）。
+    private var isMovingCursor = false
+    /// 长按空格滑动的累计位移（pt），每满 24pt 光标挪一格。
+    private var spacePanAccumulatedX: CGFloat = 0
+    /// 上一次上报的横滑累计位移（算增量用）。
+    private var lastSpacePanX: CGFloat = 0
+
+    /// 当前是否在输入框里挂着 marked text（正在输入的拼音串）。
+    private var hasMarkedText = false
+    /// 正在调用 setMarkedText（同步）：textDidChange 若因此触发，直接忽略，
+    /// 不清 buffer（见 textDidChange 的说明）。
+    private var isSettingMarkedText = false
+
+    /// 重用一个震动实例：不要每键都 new 一个。样式随设置变，见 applySettings。
+    private var impactGenerator = UIImpactFeedbackGenerator(style: .light)
 
     // 退格长按：按下 0.5s 后开始以每 0.08s 一次连续删。
     private var backspaceTimer: Timer?
@@ -57,11 +91,6 @@ final class KeyboardViewController: UIInputViewController {
     private var expandedContainer: UIView!
     private var expandedTableView: UITableView!
     private var expandedTableHeightConstraint: NSLayoutConstraint!
-
-    private var toastLabel: UILabel?
-
-    // 我们自己提供 🌐 切换键，不需要系统再补一个（只读属性，只能重写 getter，不能赋值）。
-    override var needsInputModeSwitchKey: Bool { false }
 
     // MARK: - 生命周期
 
@@ -90,6 +119,8 @@ final class KeyboardViewController: UIInputViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         writeHeartbeat()
+        // 主 App 里改了用户词 / 快捷短语，键盘下次出现即生效（不重建引擎）。
+        engine?.reloadUserData()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -97,6 +128,17 @@ final class KeyboardViewController: UIInputViewController {
         stopBackspaceTimer()
         hideExpandedCandidates()
         keyboardView.hideEmojiPanel()
+        // 键盘收起时若还有未提交的拼音，把 marked text 还原成普通拼音字母，
+        // 别让输入框里留一段没有键盘能接的 marked text。
+        if !buffer.isEmpty {
+            buffer = ""
+            candidates = []
+            if hasMarkedText {
+                textDocumentProxy.unmarkText()
+                hasMarkedText = false
+            }
+            keyboardView.candidateBarView.update(candidates: [])
+        }
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -110,20 +152,27 @@ final class KeyboardViewController: UIInputViewController {
         // 下一次按键会重新查引擎；引擎词典是 mmap，不占堆内存）。
         candidates = []
         hideExpandedCandidates()
-        keyboardView.candidateBarView.update(syllables: nil, candidates: [])
+        keyboardView.candidateBarView.update(candidates: [])
     }
 
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
         updateReturnKeyTitle()
         // 光标移动 / 外部改动会让未提交的拼音串失效，直接丢弃。
+        // 但下面两种情况不是外部改动，不能清：
+        //   1. 正在调用 setMarkedText（同步触发）：isSettingMarkedText 为 true；
+        //   2. 输入框里挂着我们自己的 marked text（异步触发）：光标前的
+        //      文本以 buffer 结尾（marked text 包含在 documentContext 里）。
         // 安全原因：本控制器所有 insertText 的调用点都在插入前已清空 buffer，
         // 所以这里清掉的只会是“光标已不在原处”的陈旧输入串。
         if !buffer.isEmpty {
-            buffer = ""
-            candidates = []
+            if isSettingMarkedText { return }
+            if let before = textDocumentProxy.documentContextBeforeInput,
+               before.hasSuffix(buffer) {
+                return
+            }
+            clearBuffer()
             hideExpandedCandidates()
-            keyboardView.candidateBarView.update(syllables: nil, candidates: [])
         }
     }
 
@@ -149,15 +198,17 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func setupHeightConstraint() {
-        heightConstraint = view.heightAnchor.constraint(equalToConstant: 302)
+        heightConstraint = view.heightAnchor.constraint(equalToConstant: 272)
         heightConstraint?.isActive = true
         updateKeyboardHeight()
     }
 
     private func updateKeyboardHeight() {
-        // 横屏（verticalSizeClass == .compact）矮一些，竖屏 302pt。
+        // 横屏（verticalSizeClass == .compact）矮一些，竖屏 272pt。
+        // 0.1.0 是 302pt（含 30pt 的地球仪/麦克风窄条）；0.2.0 删掉窄条，
+        // 272pt，字母键高与原生接近。
         let compact = traitCollection.verticalSizeClass == .compact
-        heightConstraint?.constant = compact ? 246 : 302
+        heightConstraint?.constant = compact ? 216 : 272
     }
 
     // MARK: - 设置（与主 App 共用同一份，App Group UserDefaults）
@@ -165,9 +216,19 @@ final class KeyboardViewController: UIInputViewController {
     private struct LoadedSettings {
         var engineSettings: EngineSettings
         var keySoundEnabled: Bool
-        var hapticsEnabled: Bool
+        var hapticStyle: String
+        var hapticIntensity: Double
         var maxCandidates: Int
         var candidateBarCount: Int
+        var candidateFontSize: String
+        var keyPreviewEnabled: Bool
+        var showEmojiKey: Bool
+        var spacePunctKey: String
+        var doubleSpacePeriodEnabled: Bool
+        var autoCloseBracketsEnabled: Bool
+        var swipeUpDigitsEnabled: Bool
+        var longPressSpaceCursorEnabled: Bool
+        var backspaceSwipeHapticEnabled: Bool
         var theme: KeyboardTheme
     }
 
@@ -181,6 +242,9 @@ final class KeyboardViewController: UIInputViewController {
         func intValue(_ key: String, default defaultValue: Int) -> Int {
             suite?.object(forKey: key) as? Int ?? defaultValue
         }
+        func doubleValue(_ key: String, default defaultValue: Double) -> Double {
+            suite?.object(forKey: key) as? Double ?? defaultValue
+        }
         func stringValue(_ key: String, default defaultValue: String) -> String {
             suite?.object(forKey: key) as? String ?? defaultValue
         }
@@ -193,26 +257,64 @@ final class KeyboardViewController: UIInputViewController {
         engineSettings.jianpinEnabled = boolValue("jianpinEnabled", default: true)
         engineSettings.maxCandidates = intValue("maxCandidates", default: 50)
         engineSettings.learnEnabled = boolValue("learnEnabled", default: true)
+        engineSettings.neighborCorrectionEnabled = boolValue("neighborCorrectionEnabled", default: true)
+        engineSettings.dateShortcutsEnabled = boolValue("dateShortcutsEnabled", default: true)
+        engineSettings.emojiSuggestionsEnabled = boolValue("emojiSuggestionsEnabled", default: true)
+
+        // 震动样式：新键优先；没有新键时按旧 hapticsEnabled 开关迁移。
+        let hapticStyle: String
+        if let saved = suite?.object(forKey: "hapticStyle") as? String {
+            hapticStyle = saved
+        } else if boolValue("hapticsEnabled", default: true) {
+            hapticStyle = "light"
+        } else {
+            hapticStyle = "off"
+        }
 
         return LoadedSettings(
             engineSettings: engineSettings,
             keySoundEnabled: boolValue("keySoundEnabled", default: false),
-            hapticsEnabled: boolValue("hapticsEnabled", default: true),
+            hapticStyle: hapticStyle,
+            hapticIntensity: doubleValue("hapticIntensity", default: 0.65),
             maxCandidates: engineSettings.maxCandidates,
             candidateBarCount: intValue("candidateBarCount", default: 8),
-            theme: KeyboardTheme(themeName: stringValue("theme", default: "dark"))
+            candidateFontSize: stringValue("candidateFontSize", default: "standard"),
+            keyPreviewEnabled: boolValue("keyPreviewEnabled", default: true),
+            showEmojiKey: boolValue("showEmojiKey", default: true),
+            spacePunctKey: stringValue("spacePunctKey", default: "off"),
+            doubleSpacePeriodEnabled: boolValue("doubleSpacePeriodEnabled", default: true),
+            autoCloseBracketsEnabled: boolValue("autoCloseBracketsEnabled", default: false),
+            swipeUpDigitsEnabled: boolValue("swipeUpDigitsEnabled", default: false),
+            longPressSpaceCursorEnabled: boolValue("longPressSpaceCursorEnabled", default: false),
+            backspaceSwipeHapticEnabled: boolValue("backspaceSwipeHapticEnabled", default: true),
+            theme: KeyboardTheme(themeName: stringValue("theme", default: "glass"))
         )
     }
 
     private func applySettings(_ settings: LoadedSettings) {
         keySoundEnabled = settings.keySoundEnabled
-        hapticsEnabled = settings.hapticsEnabled
+        hapticStyle = settings.hapticStyle
+        hapticIntensity = settings.hapticIntensity
+        impactGenerator = UIImpactFeedbackGenerator(
+            style: hapticStyle == "crisp" ? .medium : .light)
+        impactGenerator.prepare()
         maxCandidates = settings.maxCandidates
         candidateBarCount = settings.candidateBarCount
+        candidateFontSize = settings.candidateFontSize
+        doubleSpacePeriodEnabled = settings.doubleSpacePeriodEnabled
+        autoCloseBracketsEnabled = settings.autoCloseBracketsEnabled
+        swipeUpDigitsEnabled = settings.swipeUpDigitsEnabled
+        longPressSpaceCursorEnabled = settings.longPressSpaceCursorEnabled
+        backspaceSwipeHapticEnabled = settings.backspaceSwipeHapticEnabled
         theme = settings.theme
         engine?.updateSettings(settings.engineSettings)
         keyboardView.applyTheme(theme)
-        keyboardView.setMicrophoneEnabled(dictationHandler != nil)
+        keyboardView.setKeyPreviewsEnabled(settings.keyPreviewEnabled)
+        keyboardView.setEmojiKeyVisible(settings.showEmojiKey)
+        keyboardView.setSpacePunctKey(settings.spacePunctKey)
+        keyboardView.setSwipeUpDigitsEnabled(settings.swipeUpDigitsEnabled)
+        keyboardView.setSpaceCursorEnabled(settings.longPressSpaceCursorEnabled)
+        keyboardView.candidateBarView.setCandidateFontSize(settings.candidateFontSize)
         view.backgroundColor = theme.keyboardBackground
         // 设置变了，已查出的候选可能不再适用，有输入串就重查一次。
         if !buffer.isEmpty {
@@ -272,21 +374,40 @@ final class KeyboardViewController: UIInputViewController {
         }
         guard !buffer.isEmpty else {
             candidates = []
-            keyboardView.candidateBarView.update(syllables: nil, candidates: [])
+            keyboardView.candidateBarView.update(candidates: [])
             reloadExpandedCandidates()
+            updateMarkedText()
             return
         }
         candidates = engine.candidates(for: buffer)
-        // 音节切分取首选候选的 syllables（如 "zhong guo"），无声调。
-        let syllables = candidates.first?.syllables.joined(separator: " ")
         keyboardView.candidateBarView.update(
-            syllables: syllables,
             candidates: Array(candidates.prefix(candidateBarCount).map(\.text)))
         reloadExpandedCandidates()
+        updateMarkedText()
+    }
+
+    /// 把正在输入的拼音串以 marked text 挂到输入框里（与原生键盘一致）：
+    /// 用户边敲边在输入框里看到拼音，选词上屏时 insertText 会替换掉它。
+    /// buffer 为空时取消 marked text。个别不支持 marked text 的输入框里
+    /// setMarkedText 是空操作，候选栏仍正常显示候选词。
+    private func updateMarkedText() {
+        if buffer.isEmpty {
+            if hasMarkedText {
+                textDocumentProxy.unmarkText()
+                hasMarkedText = false
+            }
+            return
+        }
+        isSettingMarkedText = true
+        textDocumentProxy.setMarkedText(
+            buffer, selectedRange: NSRange(location: bufferCursor, length: 0))
+        isSettingMarkedText = false
+        hasMarkedText = true
     }
 
     private func clearBuffer() {
         buffer = ""
+        bufferCursor = 0
         refreshCandidates()
     }
 
@@ -318,10 +439,21 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     /// 先把未提交的拼音上屏首选，再插入给定的文本（符号 / 标点 / 表情）。
+    /// 成对括号与引号自动闭合开时，左半边自动补右半边并把光标移回中间。
     private func commitPendingThenInsert(_ text: String) {
         _ = commitFirstCandidate()
-        textDocumentProxy.insertText(text)
+        if autoCloseBracketsEnabled, let closer = Self.bracketPairs[text] {
+            textDocumentProxy.insertText(text + closer)
+            textDocumentProxy.adjustTextPosition(byOffset: -1)
+        } else {
+            textDocumentProxy.insertText(text)
+        }
     }
+
+    /// 自动闭合的左半边 → 右半边（只含符号页上有的）。
+    private static let bracketPairs: [String: String] = [
+        "（": "）", "《": "》", "“": "”", "‘": "’",
+    ]
 
     // MARK: - 按键行为
 
@@ -344,7 +476,10 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         // 'v' 直接进 buffer（引擎内部把 v 当 ü 处理）。
-        buffer.append(letter)
+        // 字母插在 bufferCursor 处（长按空格移光标后，光标可能不在末尾）。
+        let index = buffer.index(buffer.startIndex, offsetBy: bufferCursor)
+        buffer.insert(Character(letter), at: index)
+        bufferCursor += 1
         refreshCandidates()
     }
 
@@ -361,19 +496,36 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func handleBackspaceOnce() {
-        if !buffer.isEmpty {
-            buffer.removeLast()
+        if !buffer.isEmpty, bufferCursor > 0 {
+            // 删光标前一个字母（长按空格移光标后，光标可能不在末尾）。
+            let index = buffer.index(buffer.startIndex, offsetBy: bufferCursor - 1)
+            buffer.remove(at: index)
+            bufferCursor -= 1
             refreshCandidates()
-        } else {
+        } else if buffer.isEmpty {
             textDocumentProxy.deleteBackward()
         }
     }
 
     private func handleSpace() {
         if buffer.isEmpty {
+            // 连按两次空格输入句号：第二次点下时光标前正好是上一次点的空格，
+            // 且前面还有正文（不在文首），删掉空格改插句号。
+            let now = Date()
+            if doubleSpacePeriodEnabled,
+               let last = lastSpaceTap, now.timeIntervalSince(last) < 0.5,
+               let before = textDocumentProxy.documentContextBeforeInput,
+               before.hasSuffix(" "), before.count >= 2 {
+                textDocumentProxy.deleteBackward()
+                textDocumentProxy.insertText("。")
+                lastSpaceTap = nil
+                return
+            }
             textDocumentProxy.insertText(" ")
+            lastSpaceTap = now
         } else {
             _ = commitFirstCandidate()
+            lastSpaceTap = nil
         }
     }
 
@@ -428,9 +580,14 @@ final class KeyboardViewController: UIInputViewController {
         if keySoundEnabled {
             AudioServicesPlaySystemSound(1104)
         }
-        if hapticsEnabled {
-            impactGenerator.impactOccurred()
-        }
+        guard hapticStyle != "off" else { return }
+        impactGenerator.impactOccurred(intensity: CGFloat(hapticIntensity))
+    }
+
+    /// 退格左滑清空时的震动确认（与按键震动共用样式，强度取设置值）。
+    private func playSwipeClearFeedback() {
+        guard backspaceSwipeHapticEnabled, hapticStyle != "off" else { return }
+        impactGenerator.impactOccurred(intensity: CGFloat(hapticIntensity))
     }
 
     // MARK: - 发送键文案
@@ -443,42 +600,9 @@ final class KeyboardViewController: UIInputViewController {
         case .go: title = "前往"
         case .done: title = "完成"
         case .next: title = "下一项"
-        default: title = "换行"
+        default: title = "⏎"
         }
         keyboardView.updateReturnKeyTitle(title)
-    }
-
-    // MARK: - 小提示（toast）
-
-    private func showToast(_ text: String) {
-        toastLabel?.removeFromSuperview()
-        toastLabel?.layer.removeAllAnimations()
-        let label = UILabel()
-        // 前后各垫两个空格当内边距（UILabel 没有 contentInsets）。
-        label.text = "  \(text)  "
-        label.font = UIFont.systemFont(ofSize: 14, weight: .regular)
-        label.textColor = .white
-        label.backgroundColor = UIColor.black.withAlphaComponent(0.75)
-        label.textAlignment = .center
-        label.layer.cornerRadius = 8
-        label.layer.masksToBounds = true
-        label.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(label)
-        NSLayoutConstraint.activate([
-            label.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            label.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            label.heightAnchor.constraint(equalToConstant: 36),
-            label.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -40),
-        ])
-        // 让 label 按文字自适应宽度（intrinsic content size 提供宽度，
-        // 这里只给高度与最大宽度约束）。
-        toastLabel = label
-        UIView.animate(withDuration: 0.3, delay: 1.4, options: [], animations: {
-            label.alpha = 0
-        }, completion: { _ in
-            label.removeFromSuperview()
-            if self.toastLabel === label { self.toastLabel = nil }
-        })
     }
 }
 
@@ -571,11 +695,20 @@ extension KeyboardViewController: UITableViewDataSource, UITableViewDelegate {
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "CandidateCell", for: indexPath)
         cell.textLabel?.text = candidates[indexPath.row].text
-        cell.textLabel?.font = UIFont.systemFont(ofSize: 18, weight: .regular)
+        cell.textLabel?.font = UIFont.systemFont(ofSize: candidateFontSizeValue, weight: .regular)
         cell.textLabel?.textColor = theme.candidateTextColor
         cell.backgroundColor = theme.candidateBackground
         cell.selectionStyle = .default
         return cell
+    }
+
+    /// 候选字号（展开列表用，与候选栏同步）：标准 18 / 大 20 / 特大 22。
+    private var candidateFontSizeValue: CGFloat {
+        switch candidateFontSize {
+        case "large": return 20
+        case "xlarge": return 22
+        default: return 18
+        }
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
@@ -594,10 +727,6 @@ extension KeyboardViewController: KeyboardViewDelegate {
 
     func keyboardView(_ view: KeyboardView, didTapLetter letter: String) {
         handleLetter(letter)
-    }
-
-    func keyboardView(_ view: KeyboardView, didTapPunctuation punct: String) {
-        commitPendingThenInsert(punct)
     }
 
     func keyboardViewDidTapSpace(_ view: KeyboardView) {
@@ -632,18 +761,6 @@ extension KeyboardViewController: KeyboardViewDelegate {
         commitPendingThenInsert(emoji)
     }
 
-    func keyboardViewDidTapGlobe(_ view: KeyboardView) {
-        advanceToNextInputMode()
-    }
-
-    func keyboardViewDidTapMicrophone(_ view: KeyboardView) {
-        if let handler = dictationHandler {
-            handler()
-        } else {
-            showToast("语音输入第二阶段推出")
-        }
-    }
-
     func keyboardViewBackspaceTouchDown(_ view: KeyboardView) {
         startBackspaceTimer()
     }
@@ -656,6 +773,63 @@ extension KeyboardViewController: KeyboardViewDelegate {
         // 长按已连续删过就不再补删一次。
         if !backspaceDidRepeat {
             handleBackspaceOnce()
+        }
+    }
+
+    func keyboardViewDidSwipeLeftOnBackspace(_ view: KeyboardView) {
+        // 退格左滑清空：只清待上屏的拼音串（已有文字不动），再给个震动确认。
+        stopBackspaceTimer()
+        guard !buffer.isEmpty else { return }
+        clearBuffer()
+        playSwipeClearFeedback()
+    }
+
+    func keyboardView(_ view: KeyboardView, didSwipeUpOnLetter letter: String, digit: String) {
+        // 首排按键上滑输入数字（Q→1 … P→0），先把未提交的拼音上屏首选。
+        commitPendingThenInsert(digit)
+    }
+
+    func keyboardView(_ view: KeyboardView, didTapSpacePunct punct: String) {
+        commitPendingThenInsert(punct)
+    }
+
+    // MARK: - 长按空格移光标
+
+    func keyboardViewSpaceLongPressBegan(_ view: KeyboardView) {
+        guard longPressSpaceCursorEnabled else { return }
+        isMovingCursor = true
+        spacePanAccumulatedX = 0
+        lastSpacePanX = 0
+    }
+
+    func keyboardViewSpacePanChanged(_ view: KeyboardView, translationX: CGFloat) {
+        guard isMovingCursor else { return }
+        spacePanAccumulatedX += translationX - lastSpacePanX
+        lastSpacePanX = translationX
+        while spacePanAccumulatedX >= 24 {
+            moveCursor(by: 1)
+            spacePanAccumulatedX -= 24
+        }
+        while spacePanAccumulatedX <= -24 {
+            moveCursor(by: -1)
+            spacePanAccumulatedX += 24
+        }
+    }
+
+    func keyboardViewSpaceLongPressEnded(_ view: KeyboardView) {
+        isMovingCursor = false
+        spacePanAccumulatedX = 0
+        lastSpacePanX = 0
+    }
+
+    /// 移光标：有拼音输入串时移拼音串里的光标（bufferCursor），
+    /// 空串时移正文光标（系统行为，长按空格滑光标）。
+    private func moveCursor(by delta: Int) {
+        if !buffer.isEmpty {
+            bufferCursor = min(max(bufferCursor + delta, 0), buffer.count)
+            refreshCandidates() // 更新 marked text 里的光标位置
+        } else {
+            textDocumentProxy.adjustTextPosition(byOffset: delta)
         }
     }
 
@@ -687,5 +861,21 @@ extension KeyboardViewController: CandidateBarViewDelegate {
         } else {
             hideExpandedCandidates()
         }
+    }
+
+    func candidateBarView(_ view: CandidateBarView, didLongPressCandidate text: String) {
+        // 长按候选删词：只删个人常用词 / 自造词（学习数据里的），词典词不动。
+        guard let engine, engine.isLearnedWord(text) else { return }
+        engine.removeLearnedWord(text)
+        refreshCandidates()
+        playSwipeClearFeedback()
+    }
+
+    func candidateBarViewDidSwipeDown(_ view: CandidateBarView) {
+        showExpandedCandidates()
+    }
+
+    func candidateBarViewDidLongPressExpand(_ view: CandidateBarView) {
+        dismissKeyboard()
     }
 }

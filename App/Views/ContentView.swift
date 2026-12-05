@@ -71,84 +71,76 @@ struct MenuRow: View {
     }
 }
 
+/// App 根视图：底部液态玻璃 Tab 栏 + 四个一级页面。
+/// 体验台（照 Lokey 体验台的版式）、手感设置、词库数据、隐私与安全。
+/// 启用向导、语音输入、常见问题仍在：启用向导由体验台 hero 卡的“去启用”进，
+/// 语音与常见问题在“关于”页里。
 struct ContentView: View {
     @EnvironmentObject private var settings: SettingsStore
 
+    @State private var selectedTab = 0
+    @State private var path = NavigationPath()
+
+    private let tabs: [(title: String, icon: String)] = [
+        ("体验台", "keyboard"),
+        ("手感设置", "slider.horizontal.3"),
+        ("词库数据", "book"),
+        ("隐私与安全", "shield.checkmark"),
+    ]
+
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    NavigationLink(destination: SetupWizardView()) {
-                        Card(isDark: settings.isDark) {
-                            MenuRow(
-                                isDark: settings.isDark,
-                                title: "启用向导",
-                                subtitle: "添加键盘、打开完全访问、授权麦克风"
-                            )
-                        }
+        NavigationStack(path: $path) {
+            ZStack(alignment: .bottom) {
+                Group {
+                    switch selectedTab {
+                    case 0: ExperienceView()
+                    case 1: SettingsView()
+                    case 2: UserWordsView()
+                    case 3: PrivacyView()
+                    default: ExperienceView()
                     }
-                    .buttonStyle(.plain)
-
-                    NavigationLink(destination: SettingsView()) {
-                        Card(isDark: settings.isDark) {
-                            MenuRow(
-                                isDark: settings.isDark,
-                                title: "输入设置",
-                                subtitle: "模糊音、简拼、候选词、按键反馈、主题"
-                            )
-                        }
-                    }
-                    .buttonStyle(.plain)
-
-                    NavigationLink(destination: VoiceSettingsView()) {
-                        Card(isDark: settings.isDark) {
-                            MenuRow(
-                                isDark: settings.isDark,
-                                title: "语音输入",
-                                subtitle: "第二阶段推出，可先授权麦克风备用"
-                            )
-                        }
-                    }
-                    .buttonStyle(.plain)
-
-                    NavigationLink(destination: UserWordsView()) {
-                        Card(isDark: settings.isDark) {
-                            MenuRow(
-                                isDark: settings.isDark,
-                                title: "用户词库",
-                                subtitle: "查看、删除、新增自造词"
-                            )
-                        }
-                    }
-                    .buttonStyle(.plain)
-
-                    NavigationLink(destination: AboutView()) {
-                        Card(isDark: settings.isDark) {
-                            MenuRow(
-                                isDark: settings.isDark,
-                                title: "关于",
-                                subtitle: "版本、数据来源与许可证、隐私声明"
-                            )
-                        }
-                    }
-                    .buttonStyle(.plain)
-
-                    NavigationLink(destination: FAQView()) {
-                        Card(isDark: settings.isDark) {
-                            MenuRow(
-                                isDark: settings.isDark,
-                                title: "常见问题",
-                                subtitle: "键盘不出现、完全访问、候选词不准"
-                            )
-                        }
-                    }
-                    .buttonStyle(.plain)
                 }
-                .padding(16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Tab 栏浮在内容上：内容底部留出位置，推入子页时 Tab 栏隐藏、留白取消。
+                .padding(.bottom, path.isEmpty ? 84 : 0)
+
+                if path.isEmpty {
+                    glassTabBar
+                }
             }
-            .background(Theme.background(isDark: settings.isDark))
-            .navigationTitle("写简")
+            .navigationBarHidden(selectedTab == 0 && path.isEmpty)
             .preferredColorScheme(settings.isDark ? .dark : .light)
         }
+    }
+
+    /// 底部液态玻璃 Tab 栏：超薄材质胶囊，选中项有灰色 pill 底。
+    private var glassTabBar: some View {
+        HStack(spacing: 0) {
+            ForEach(tabs.indices, id: \.self) { index in
+                Button {
+                    selectedTab = index
+                } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: tabs[index].icon)
+                            .font(.system(size: 20, weight: .semibold))
+                        Text(tabs[index].title)
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .foregroundColor(selectedTab == index ? .primary : .secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(
+                        selectedTab == index
+                            ? Color.primary.opacity(0.08) : Color.clear
+                    )
+                    .clipShape(Capsule())
+                }
+            }
+        }
+        .padding(6)
+        .background(.ultraThinMaterial, in: Capsule())
+        .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 8)
     }
 }

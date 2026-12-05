@@ -66,6 +66,84 @@ final class EngineTests: XCTestCase {
         XCTAssertTrue(result.contains { $0.text == "写简" })
     }
 
+    func testXieJianFirstCandidate() async throws {
+        // "xiejian" 的精确词是写简，必须排首位；2026-12-06 真机 0.1.0 上
+        // 首选曾出现 歹（它只在 [dai] 序列里），回归测试防住。
+        let engine = try await makeEngine()
+        let result = await engine.candidates(for: "xiejian")
+        XCTAssertEqual(result.first?.text, "写简")
+        XCTAssertFalse(result.contains { $0.text == "歹" })
+        XCTAssertFalse(result.contains { $0.text == "歇脚" })
+        XCTAssertFalse(result.contains { $0.text == "斜角" })
+        XCTAssertFalse(result.contains { $0.text == "斜交" })
+    }
+
+    func testCompleteSegmentationRanksFirst() {
+        // 完整切分必须排在不完整尾巴切分前面：尾巴惩罚 -0.12 比补一个
+        // 完整音节（最贵 -0.09）更贵，否则 [xie]+尾巴"jian" 会压过 [xie, jian]。
+        let seg = SegmentationEngine(syllableID: syllableID, allSyllables: allSyllables)
+        let xiejian = seg.segment("xiejian")
+        XCTAssertEqual(xiejian.first?.syllables.map { allSyllables[$0] }, ["xie", "jian"])
+        XCTAssertNil(xiejian.first?.incompleteTail)
+        let xian = seg.segment("xi'an")
+        XCTAssertEqual(xian.first?.syllables.map { allSyllables[$0] }, ["xi", "an"])
+        XCTAssertNil(xian.first?.incompleteTail)
+    }
+
+    func testNeighborCorrection() async throws {
+        // "zhonggup"：末尾 p 是 o 的邻键，应纠错出中国。
+        let engine = try await makeEngine()
+        let result = await engine.candidates(for: "zhonggup")
+        XCTAssertTrue(result.contains { $0.text == "中国" })
+    }
+
+    func testDateShortcuts() async throws {
+        let engine = try await makeEngine()
+        let riqi = await engine.candidates(for: "riqi")
+        XCTAssertTrue(riqi.contains {
+            $0.text.contains("年") && $0.text.contains("月") && $0.text.contains("日")
+        })
+        let shijian = await engine.candidates(for: "shijian")
+        XCTAssertTrue(shijian.contains { $0.text.contains(":") })
+        let xingqi = await engine.candidates(for: "xingqi")
+        XCTAssertTrue(xingqi.contains { $0.text.hasPrefix("星期") })
+    }
+
+    func testEmojiSuggestion() async throws {
+        let engine = try await makeEngine()
+        let haha = await engine.candidates(for: "haha")
+        XCTAssertTrue(haha.contains { $0.text == "😂" })
+        let zhongguo = await engine.candidates(for: "zhongguo")
+        XCTAssertEqual(zhongguo.first?.text, "中国")
+        XCTAssertTrue(zhongguo.contains { $0.text == "🇨🇳" })
+    }
+
+    func testShortcutPhrase() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let json = #"[{"code": "dz", "phrase": "北京市海淀区"}]"#.data(using: .utf8)!
+        try json.write(to: dir.appendingPathComponent("shortcuts.json"))
+        let engine = try await PinyinEngine(
+            dictionaryURL: dictURL(), userDataDirectory: dir, settings: EngineSettings())
+        let result = await engine.candidates(for: "dz")
+        XCTAssertEqual(result.first?.text, "北京市海淀区")
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    func testRemoveLearnedWord() async throws {
+        let engine = try await makeEngine()
+        let custom = Candidate(
+            text: "写简输入法", syllables: ["xie", "jian", "shu", "ru", "fa"],
+            isFuzzy: false, isJianpin: false, score: 0)
+        await engine.commit(candidate: custom, precedingText: nil)
+        var result = await engine.candidates(for: "xiejianshurufa")
+        XCTAssertTrue(result.contains { $0.text == "写简输入法" })
+        await engine.removeLearnedWord("写简输入法")
+        result = await engine.candidates(for: "xiejianshurufa")
+        XCTAssertFalse(result.contains { $0.text == "写简输入法" })
+    }
+
     func testIncompleteTail() async throws {
         // "zhongg" 的尾巴 "g" 是 guo/guan 等的开头，应展开出中国。
         let engine = try await makeEngine()

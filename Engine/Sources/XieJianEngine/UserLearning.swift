@@ -116,6 +116,23 @@ final class UserLearning {
         }
     }
 
+    /// 删掉一个已学/自造的词（长按候选删词用），连同以它为后词的二元组一起删。
+    func remove(word: String) {
+        data.words.removeAll { $0.text == word }
+        data.bigrams.removeAll { $0.next == word }
+        save()
+    }
+
+    /// 学习数据里有没有这个词（长按候选删词前先判断）。
+    func contains(word: String) -> Bool {
+        data.words.contains { $0.text == word }
+    }
+
+    /// 从磁盘重读（主 App 改了 user-learning.json 后，键盘下次出现时调用）。
+    func reload() {
+        load()
+    }
+
     // MARK: - 持久化
 
     private func pruneIfNeeded() {
@@ -143,5 +160,53 @@ final class UserLearning {
         guard let fileURL else { return }
         guard let raw = try? JSONEncoder().encode(data) else { return }
         try? raw.write(to: fileURL, options: [.atomic])
+    }
+}
+
+/// 自定义快捷短语：用户在主 App 里设的“简码 → 短语”（如 `dz` → 家里地址）。
+///
+/// 存储在 App Group 共享容器的 `shortcuts.json` 里，主 App 写、引擎读：
+/// `[{"code": String, "phrase": String}]`。引擎只按简码精确匹配（不区分
+/// 大小写），不做模糊/简拼展开；简码与日期快捷（rq/sj/xq）冲突时，
+/// 用户的快捷短语优先。
+struct ShortcutEntry: Codable {
+    var code: String
+    var phrase: String
+}
+
+final class UserShortcuts {
+    private let fileURL: URL?
+    private var entries: [ShortcutEntry] = []
+
+    private static let fileName = "shortcuts.json"
+
+    init(directory: URL?) {
+        if let directory {
+            self.fileURL = directory.appendingPathComponent(Self.fileName)
+            load()
+        } else {
+            self.fileURL = nil
+        }
+    }
+
+    /// 简码精确匹配到的短语，没有返回 nil。
+    func phrase(for code: String) -> String? {
+        entries.first { $0.code.lowercased() == code.lowercased() }?.phrase
+    }
+
+    /// 从磁盘重读（主 App 改了 shortcuts.json 后，键盘下次出现时调用）。
+    func reload() {
+        load()
+    }
+
+    private func load() {
+        entries = []
+        guard let fileURL,
+              let raw = try? Data(contentsOf: fileURL),
+              let decoded = try? JSONDecoder().decode([ShortcutEntry].self, from: raw)
+        else {
+            return
+        }
+        entries = decoded
     }
 }

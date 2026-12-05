@@ -4,10 +4,20 @@
 一个主 App（设置、启用向导、用户词库管理）。不抄 Rime、不抄仓输入法代码，
 引擎全部自己写；词库底料只用许可证清晰的公开词表数据。
 
+**0.2.0（2026-12-06）**：键盘照原生布局重做 + 液态玻璃（iOS 26+ UIGlassEffect，
+低版本回退系统材质）+ 拼音以 marked text 显示在输入框里；主 App 照 Lokey
+体验台重做（底部液态玻璃 Tab 栏：体验台 / 手感设置 / 词库数据 / 隐私与安全）；
+新增邻键纠错、首排上滑数字、长按空格移光标、双空格句号、括号自动闭合、
+日期时间候选、表情旗帜联想、快捷短语、长按候选删词、备份导出/恢复；
+修了 Beam 尾巴惩罚（`xiejian` 首选错成别的词的问题，见 CHECKLIST §3-22）。
+没做的 Lokey 功能：26 键滑行输入、九宫格/双拼、盲打热区云图与热区自适应校准、
+Pro 付费墙、英文首字母自动大写、单手键盘/横屏分拆、简繁输出、外部词库包导入、
+Rime 词库导入/同步。
+
 - Bundle ID：`dev.xiejian.app.XieJian`
 - App Group：`group.dev.xiejian.app.XieJian`
 - 部署目标：iOS 16.0
-- 版本：0.1.0（build 1）
+- 版本：0.2.0（build 1）
 - 安装方式：自签安装，不走 App Store（代码仍按 App Store 规则写，不用私有 API）
 
 ## 目录结构
@@ -19,12 +29,13 @@ XieJian.xcodeproj            # 工程（主 App target「XieJian」+ 键盘扩�
 │   ├── Models/
 │   │   └── SettingsStore.swift   # 与键盘扩展共用的设置（App Group UserDefaults）
 │   ├── Views/
-│   │   ├── ContentView.swift     # 首页：单列表分组卡片
+│   │   ├── ContentView.swift     # 首页：底部液态玻璃 Tab 栏（体验台 / 手感设置 / 词库数据 / 隐私与安全）
+│   │   ├── ExperienceView.swift  # 体验台：Hero 卡 + 数据格 + 实时试打台 + 快捷手势
 │   │   ├── SetupWizardView.swift # 启用向导：添加键盘 / 完全访问 / 麦克风
-│   │   ├── SettingsView.swift    # 输入设置：模糊音、简拼、候选数、反馈、自学习、主题
+│   │   ├── SettingsView.swift    # 手感设置：震动样式/强度、候选字号、按键预览、表情键、常驻标点、邻键纠错、快捷手势、智能候选、简拼、候选数、自学习、主题
 │   │   ├── VoiceSettingsView.swift # 语音输入（第二阶段占位页）
-│   │   ├── UserWordsView.swift   # 用户词库：查看、删除、新增自造词
-│   │   ├── AboutView.swift       # 版本、数据来源与许可证、隐私声明
+│   │   ├── UserWordsView.swift   # 词库数据：同步状态、基础词库信息、个人词库、快捷短语、备份导出/恢复
+│   │   ├── PrivacyView.swift     # 隐私与安全：GitHub 公开仓库、引擎技术规格、开源致谢、隐私声明
 │   │   └── FAQView.swift         # 常见问题
 │   ├── Info.plist
 │   ├── XieJian.entitlements      # App Group
@@ -40,7 +51,7 @@ XieJian.xcodeproj            # 工程（主 App target「XieJian」+ 键盘扩�
 │   ├── Package.swift
 │   ├── Sources/XieJianEngine/  # Syllables / Settings / Dictionary / Fuzzy /
 │   │                       # Segmentation / UserLearning / PinyinEngine / DictionaryFormat.md
-│   └── Tests/XieJianEngineTests/ # EngineTests.swift（swift test）
+│   └── Tests/XieJianEngineTests/ # EngineTests.swift（swift test，23 个测试）
 ├── Tools/
 │   ├── build-dict.py       # 构建时把公开词表编译成词典二进制
 │   └── gen-project.py      # 生成 XieJian.xcodeproj 的脚手架脚本（首次建工程用）

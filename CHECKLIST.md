@@ -1,4 +1,4 @@
-# 写简 0.1.0 自查清单（CHECKLIST）
+# 写简 0.2.0 自查清单（CHECKLIST）
 
 > **前提：本地没有 Mac / Swift 工具链，一行 Swift 都没编译过。**
 > 自查方式：逐文件通读 + 用 Python 对照真实 `dict.bin` 逐行模拟引擎逻辑
@@ -8,7 +8,7 @@
 
 ## 1. 工程结构与构建
 
-- 工程：`XieJian.xcodeproj`（`project.pbxproj` 792 行，91 个对象，scheme `XieJian`）。
+- 工程：`XieJian.xcodeproj`（`project.pbxproj` 约 800 行，94 个对象，scheme `XieJian`）。
 由 `Tools/gen-project.py` 从文件清单生成（ID 由对象键算出，可重复生成，
 生成时校验每个引用文件都在磁盘上）；以后在 Xcode 里改工程不用再跑它。
 - 两个 target：主 App `XieJian`（Bundle ID `dev.xiejian.app.XieJian`）+
@@ -16,7 +16,7 @@
 `XieJianKeyboard.appex`，由主 App 的 "Embed App Extensions" 阶段嵌进
 `PlugIns/`，带 `CodeSignOnCopy`）。
 - 部署目标 iOS 16.0，`SWIFT_VERSION = 5.0`（见 §6 为什么不是 6.0），
-版本 0.1.0（build 1），App Group `group.dev.xiejian.app.XieJian`。
+版本 0.2.0（build 1），App Group `group.dev.xiejian.app.XieJian`。
 - **Engine 没有以 Swift Package 形式挂进 Xcode 工程**：本地 package 引用
 （`XCLocalSwiftPackageReference`）的 `relativePath` 语义在没有 Xcode 的
 情况下无法验证，写错会导致整工程打不开。改为把 7 个 Engine `.swift`
@@ -38,13 +38,14 @@ wordfreq 再编，已验证产物与本地编的字节一致；`Data/` 原料与
 | 文件 | 行数 | 作用 | 关键 API（iOS 版本） |
 |---|---|---|---|
 | `App/XieJianApp.swift` | 14 | `@main` 入口，持有 `SettingsStore` 注入环境 | SwiftUI `App`（iOS 14+） |
-| `App/Models/SettingsStore.swift` | 147 | 与扩展共用的设置：App Group `UserDefaults(suiteName:)`，拿不到退回 `.standard`；9 个设置键 + `candidateBarCount`（见 §3-9）；`FileManager.xieJianSharedContainer` | `UserDefaults(suiteName:)`（iOS 8+）、`containerURL(forSecurityApplicationGroupIdentifier:)`（iOS 8+） |
-| `App/Views/ContentView.swift` | 154 | 首页：`NavigationStack` + 分组卡片，6 个导航入口；内含 `Theme`（#000000/#1C1C1E/#0A84FF）、`Card`（圆角 16pt）、`MenuRow` | `NavigationStack`（iOS 16+）、`.preferredColorScheme`（iOS 14+） |
+| `App/Models/SettingsStore.swift` | 269 | 与扩展共用的设置：App Group `UserDefaults(suiteName:)`，拿不到退回 `.standard`；0.2.0 新增 13 个设置键（震动样式/强度、候选字号、按键预览、表情键、常驻标点、双空格句号、括号自动闭合、首排上滑数字、长按空格移光标、退格左滑震动、邻键纠错、日期候选、表情联想；主题默认 "glass"，hapticStyle 从旧 hapticsEnabled 一次性迁移）；`FileManager.xieJianSharedContainer`；静态 helper `keyboardStatus()` / `userWordCount()` / `shortcutCount()`（体验台、手感设置、词库数据共用，读 heartbeat.json / user-learning.json / shortcuts.json） | `UserDefaults(suiteName:)`（iOS 8+）、`containerURL(forSecurityApplicationGroupIdentifier:)`（iOS 8+） |
+| `App/Views/ContentView.swift` | 146 | 首页：`NavigationStack` + 底部液态玻璃 Tab 栏（`ultraThinMaterial` 胶囊，选中项灰底药丸），4 个 Tab：体验台 / 手感设置 / 词库数据 / 隐私与安全；推入子页时 Tab 栏隐藏、底部留白取消；内含 `Theme`（#000000/#1C1C1E/#0A84FF）、`Card`（圆角 16pt）、`MenuRow` | `NavigationStack`（iOS 16+）、`.preferredColorScheme`（iOS 14+） |
+| `App/Views/ExperienceView.swift` | 261 | 体验台（照 Lokey 体验台，固定浅色页）：深色 Hero 卡（画的圆角方块图标 + “简”字，无图片资源）+ 全拼 / v0.2.0 徽章 + 启用状态（读 heartbeat.json，[去启用]/[查看状态] 跳向导）；3 格数据（基础词库 9.9 万词 / 首选命中 就绪 / 自学习 N 条）；实时试打台（真实 TextField 唤起键盘）；快捷手势卡（4 格：长按空格移光标 / 左滑一键清空 / 长按候选删词 / 首排上滑输数字） | SwiftUI（iOS 16+） |
 | `App/Views/SetupWizardView.swift` | 222 | 三步向导：读共享容器 `heartbeat.json` 判定添加/完全访问（lastSeen 超 7 天显示“较久未使用”）；打开系统设置；麦克风权限行 | `AVCaptureDevice.authorizationStatus(for:.audio)` / `requestAccess(for:)`（iOS 7+，iOS 16 可用；`AVAudioApplication` 是 iOS 17+ 才有的，**不能用**）、`UIApplication.openSettingsURLString`（iOS 16+ 的 Swift 写法）、`Text(date, style:.relative)`（iOS 15+） |
-| `App/Views/SettingsView.swift` | 99 | 模糊音分组开关、简拼、候选词数量（`candidateBarCount` 5/8/10）、按键音/震动、自学习 + 清除学习数据（删 `user-learning.json`）、主题 | `confirmationDialog`（iOS 15+）、`.onChange(of:)` 单参闭包（iOS 16 形式，Xcode 16/17 SDK 下报 deprecation 警告，不报错，见 §6） |
+| `App/Views/SettingsView.swift` | 297 | 手感设置（0.2.0 照 Lokey 手感设置重做）：完全访问状态卡；触感与声音（震动样式分段 关闭/轻柔/清脆 + 强度滑条 %、退格左滑清空震动确认、按键音效）；输入方案与文字（全拼 26 键静态行、模糊音分组开关）；外观与键位布局（候选字号三档、按键字符预览、左下角表情键、空格左侧常驻标点）；盲打纠错与快捷手势（邻键纠错、首排上滑数字、长按空格移光标）；智能输入与候选增强（双空格句号、括号自动闭合、日期时间候选、表情旗帜联想）；输入（简拼、候选词数量）；自学习 + 清除学习数据（删 `user-learning.json`）；主题（液态玻璃/深色/浅色） | `confirmationDialog`（iOS 15+）、`.onChange(of:)` 单参闭包（iOS 16 形式，Xcode 16/17 SDK 下报 deprecation 警告，不报错，见 §6） |
 | `App/Views/VoiceSettingsView.swift` | 60 | 第二阶段占位页：明确写“语音输入第二阶段推出”，开关禁用，说明藏浏览器采音 + 苹果端侧识别 | 同上 |
-| `App/Views/UserWordsView.swift` | 233 | 读 `user-learning.json`（`JSONSerialization` 解析，bigrams 不解析、保存时原样写回）；列表展示词/拼音/次数，左滑删除；新增自造词（拼音只允许小写 a-z 和 `'`） | `JSONSerialization`、`onDelete`（iOS 13+） |
-| `App/Views/AboutView.swift` | 58 | 版本 0.1.0（build 1）、CC-CEDICT / wordfreq / SUBTLEX-CH 来源与许可证、CC BY-SA 4.0 署名、隐私声明 | `LabeledContent`（iOS 16+） |
+| `App/Views/UserWordsView.swift` | 772 | 词库数据（0.2.0 照 Lokey 词库数据页重做，无 Pro 付费墙、无 21 天衰减）：同步状态卡（读 heartbeat.json）；基础词库与扩展包（内置 99,558 词条 / 64,970 序列 / 3.5 MB，按需直读）+ 词典信息子页；个人词库与快捷短语（本地常用与自造词库子页 = 原词库页内容、自定义快捷短语子页 `shortcuts.json` 增删改）；无损备份与迁移子页（合并 JSON 写临时文件 + ShareLink 导出、fileImporter 恢复并按词条合并） | `JSONSerialization`、`onDelete`（iOS 13+）、`ShareLink`（iOS 16+）、`.fileImporter`（iOS 14+）、`FileDocument`（iOS 14+） |
+| `App/Views/PrivacyView.swift` | 111 | 隐私与安全（0.2.0 照 Lokey 隐私与安全页重做，原 AboutView）：版本 0.2.0、GitHub 公开仓库 Link（Safari 打开，0 网络框架与 0 Socket 符号是源码实测结论）、引擎技术规格（自研引擎 / mmap / 99,558 词条 / 3.5 MB / 敏感词过滤 0 / 词频 + 自学习 + 二元组 / Beam 搜索 / 邻键替换）、开源数据与算法致谢、署名说明、隐私声明、更多（语音输入、常见问题） | `LabeledContent`（iOS 16+）、`Link`（iOS 14+） |
 | `App/Views/FAQView.swift` | 50 | 6 条 FAQ（键盘不出现、完全访问、语音、候选词不准、清除学习数据、切回系统键盘） | `DisclosureGroup`（iOS 14+） |
 | `App/Info.plist` | — | 显示名“写简”、0.1.0/build 1、麦克风 + 语音识别用途说明、竖屏为主、仅 arm64 | `$(EXECUTABLE_NAME)` / `$(PRODUCT_BUNDLE_IDENTIFIER)` 占位 |
 | `App/XieJian.entitlements` | — | App Group `group.dev.xiejian.app.XieJian` | 键名 `com.apple.security.application-groups` |
@@ -54,11 +55,11 @@ wordfreq 再编，已验证产物与本地编的字节一致；`Data/` 原料与
 
 | 文件 | 行数 | 作用 | 关键 API（iOS 版本） |
 |---|---|---|---|
-| `Keyboard/KeyboardViewController.swift` | 691 | 扩展入口（`UIInputViewController` 子类）：引擎初始化（`dict.bin` + App Group 用户数据目录，拿不到传 `nil`）、每次出现重读设置、buffer 与候选管理、空格/退格长按/回车/⇧/123/表情/🌐/🎙、按键音+震动、心跳 `heartbeat.json`、展开候选列表（`UITableView`）、`didReceiveMemoryWarning` 清候选缓存、引擎失败降级为纯字母直输 | `UIInputViewController`（iOS 8+）、`hasFullAccess`（iOS 8+）、`advanceToNextInputMode()`（iOS 8+）、`needsInputModeSwitchKey` 重写为 false（自带 🌐 键，见 §3-18）、`AudioServicesPlaySystemSound(1104)`（AudioToolbox）、`UIImpactFeedbackGenerator`（iOS 10+）、`Timer` + `RunLoop.main` `.common` modes（退格长按，见 §3）、`textDocumentProxy.documentContextBeforeInput` |
-| `Keyboard/Views/KeyboardView.swift` | 480 | 键盘本体：候选栏（40pt）+ 3 行字母 + 底行（123/😀/空格带右下角小“拼”字/⏎）+ 底部窄条（🌐 左、🎙 右）；⇧ 三态循环、发送键文案按 `returnKeyType` 自适应、20 个表情悬浮面板、`showSymbols` 切换字母/符号页 | `UIStackView`、手势/触摸事件（`.touchDown` / `.touchUpInside` / `.touchUpOutside` / `.touchCancel` / `.touchDragExit`） |
-| `Keyboard/Views/KeyButton.swift` | 234 | 按键 + `KeyboardTheme`（深色/浅色全部色值按给定值写死，圆角 6pt）；按下变亮 + 上方放大预览由 `isHighlighted` 驱动 | `UIButton`、`CALayer.cornerRadius`（`clipsToBounds=false` 让预览溢出，圆角靠 layer 自身背景裁剪） |
-| `Keyboard/Views/CandidateBarView.swift` | 183 | 候选栏：左侧音节切分小字（首选候选的 `syllables`，最宽 130pt）、其后 N 个候选词（个数由控制器按 `candidateBarCount` 传，默认 8）、右侧 ∨/∧ 展开按钮；降级提示态 | `UIButton.contentEdgeInsets`（iOS 15 起废弃但仍可用，报 deprecation 警告，不影响编译） |
-| `Keyboard/Views/SymbolsView.swift` | 154 | 数字符号页：1–0；，。？！；：""''；（）《》@#%*；`'` 隔音符在第 3 行（见 §3-2）；底行 ABC、+-/=_$&、⌫（ABC/⌫ 各 1.5 倍宽） | 同 KeyButton |
+| `Keyboard/KeyboardViewController.swift` | 881 | 扩展入口（`UIInputViewController` 子类）：引擎初始化（`dict.bin` + App Group 用户数据目录，拿不到传 `nil`）、每次出现重读设置 + `engine?.reloadUserData()`、buffer 与候选管理、**拼音以 marked text 显示在输入框里**（`setMarkedText` + bufferCursor 插入点）、空格/退格长按/回车/⇧/123/表情、按键音+震动（样式 关闭/轻柔/清脆 + 强度）、心跳 `heartbeat.json`、展开候选列表（`UITableView`，字号跟候选字号）、`didReceiveMemoryWarning` 清候选缓存、引擎失败降级为纯字母直输；0.2.0 新增：双空格句号、括号自动闭合、首排上滑数字、长按空格移光标（buffer 内移 bufferCursor，buffer 空时移正文光标）、退格左滑清空、长按候选删个人词、下拉展开、长按 ∨ 收键盘；`needsInputModeSwitchKey` 0.2.0 起不再重写（系统 Dock 提供切换，见 §3-22） | `UIInputViewController`（iOS 8+）、`hasFullAccess`（iOS 8+）、`setMarkedText(_:selectedRange:)`（iOS 8+）、`AudioServicesPlaySystemSound(1104)`（AudioToolbox）、`UIImpactFeedbackGenerator`（iOS 10+）、`Timer` + `RunLoop.main` `.common` modes（退格长按，见 §3）、`textDocumentProxy.documentContextBeforeInput` |
+| `Keyboard/Views/KeyboardView.swift` | 613 | 键盘本体（0.2.0 照原生布局重做）：候选栏（40pt）+ 3 行字母（退格在第 3 行 1.5×）+ 底行（123 / 可选 😀 / 可选常驻标点 / 空格带右下角小“拼”字 / ⏎ 1.8×）；**没有第 5 条**（系统 Dock 自带地球仪/麦克风）；液态玻璃背景（iOS 26+ `UIGlassEffect`，低版本回退 `UIBlurEffect.systemMaterial`）；⇧ 三态循环、发送键文案按 `returnKeyType` 自适应、20 个表情悬浮面板、`showSymbols` 切换字母/符号页；首排上滑数字手势、退格左滑手势、空格长按 + 横滑手势；`fillBottomRow()` 按开关重填底行（空格宽 4× ±1）；启动时 `setShiftState(.lower)`（默认小写，见 §3-22） | `UIStackView`、手势/触摸事件（`.touchDown` / `.touchUpInside` / `.touchUpOutside` / `.touchCancel` / `.touchDragExit`）、`UIGlassEffect`（iOS 26+，`#available` 守卫，见 §3-23） |
+| `Keyboard/Views/KeyButton.swift` | 269 | 按键 + `KeyboardTheme`（深色/浅色全部色值按给定值写死，圆角 6pt；0.2.0 新增 `.glass`：动态半透明色，浅色白 α0.60 / 深色白 α0.20）；按下变亮 + 上方放大预览由 `isHighlighted` 驱动 | `UIButton`、`CALayer.cornerRadius`（`clipsToBounds=false` 让预览溢出，圆角靠 layer 自身背景裁剪） |
+| `Keyboard/Views/CandidateBarView.swift` | 208 | 候选栏（0.2.0 起只排候选词，不再显示拼音小字——拼音走 marked text）：N 个候选词（个数由控制器按 `candidateBarCount` 传，默认 8）、右侧 ∨/∧ 展开按钮；字号三档（标准 17 / 大 19 / 特大 21，`setCandidateFontSize`）；长按候选删词、下拉展开、长按 ∨ 收键盘（三个 delegate 方法）；降级提示态 | `UIButton.contentEdgeInsets`（iOS 15 起废弃但仍可用，报 deprecation 警告，不影响编译）、`UILongPressGestureRecognizer` / `UISwipeGestureRecognizer`（iOS 3.2+） |
+| `Keyboard/Views/SymbolsView.swift` | 161 | 数字符号页：1–0；，。？！；：""''；（）《》@#%*；`'` 隔音符在第 3 行（见 §3-2）；底行 ABC、+-/=_$&、⌫（ABC/⌫ 各 1.5 倍宽）；`setPreviewsEnabled`（符号键预览开关，见 §3-24） | 同 KeyButton |
 | `Keyboard/Info.plist` | — | `com.apple.keyboard-service`、`RequestsOpenAccess=true`（见 §3-3）、`PrimaryLanguage zh-Hans`、显示名“写简”、Bundle ID `dev.xiejian.app.XieJian.Keyboard`、部署目标 iOS 16.0、`NSExtensionPrincipalClass = $(PRODUCT_MODULE_NAME).KeyboardViewController` | `CFBundleExecutable` 用 `$(EXECUTABLE_NAME)`（见 §3-5） |
 | `Keyboard/Keyboard.entitlements` | — | App Group | 键名 `com.apple.security.application-groups`（见 §3-4） |
 | `Keyboard/dict.bin` | 3,622,669 字节 | 构建机编好的词典二进制（mmap 读，格式见 `DictionaryFormat.md`）；`dict-report.json` 是构建报告 | 构建脚本 `Tools/build-dict.py --verify`（6 组查词断言全过） |
@@ -69,14 +70,14 @@ wordfreq 再编，已验证产物与本地编的字节一致；`Data/` 原料与
 |---|---|---|---|
 | `Engine/Package.swift` | — | swift-tools 5.9，平台 iOS 16 + macOS 13（macOS 是给 Codemagic 构建机跑 `swift test` 用的，见 §6），library + test target | — |
 | `Engine/Sources/XieJianEngine/Syllables.swift` | 73 | 416 个无调音节表（字母序，下标即 ID，与 `build-dict.py` 的 `SYLLABLES` 逐字一致）、`syllableID`、`syllables(withPrefix:)` | 输入用 `v` 表示 ü；含 `r`/`ng`/`n`/`m` 四个边缘音节 |
-| `Engine/Sources/XieJianEngine/Settings.swift` | 50 | `FuzzyGroup`（9 组，rawValue 与主 App/扩展共用的设置键一致）、`EngineSettings`（默认值与两端一致：模糊音默认 7 组、简拼开、maxCandidates 50、自学习开） | — |
+| `Engine/Sources/XieJianEngine/Settings.swift` | 63 | `FuzzyGroup`（9 组，rawValue 与主 App/扩展共用的设置键一致）、`EngineSettings`（默认值与两端一致：模糊音默认 7 组、简拼开、maxCandidates 50、自学习开；0.2.0 新增 `neighborCorrectionEnabled` / `dateShortcutsEnabled` / `emojiSuggestionsEnabled`，默认全开） | — |
 | `Engine/Sources/XieJianEngine/Dictionary.swift` | 204 | mmap 词典读取器：头部校验（magic `XJDICT01`、版本 1）、音节表解析、24 字节序列索引二分查找、词条偏移表 O(1) 读词 | `Data(contentsOf:options:.alwaysMapped)`；`withUnsafeBytes.load(fromByteOffset:as:)` 读小端序 u32/u16/f32；文件不存在/损坏时抛 `EngineError`（键盘降级处理） |
 | `Engine/Sources/XieJianEngine/DictionaryFormat.md` | — | 二进制格式 v1 文档（头部 48 字节、音节表、序列索引、词条区、偏移表；与 `build-dict.py` 逐项核对过） | 改格式必须同步改两边并升版 |
 | `Engine/Sources/XieJianEngine/Fuzzy.swift` | 109 | 模糊音展开：9 组对照（声母 zh/z、ch/c、sh/s、n/l、h/f、r/l；韵母 ang/an、eng/en、ing/in），每组最多应用一次，展开结果必须在音节表里才有效（如 `ng`→`lg` 丢弃） | — |
-| `Engine/Sources/XieJianEngine/Segmentation.swift` | 146 | 拼音切分：Beam 宽 8，支持 `'` 隔音符（`'` 前后必须在音节边界断开）、不完整末音节（尾巴是音节前缀时保留）；分数 = −0.1×音节数 +0.01×已覆盖字母数 −0.05（带尾巴），见 §3-10 | 切分不查词典（DESIGN §4.2 的词典概率打分是优化项，留待第二阶段评估） |
-| `Engine/Sources/XieJianEngine/UserLearning.swift` | 147 | 自学习：用户选词（词/拼音/次数/时间）+ 二元词组，存 App Group 的 `user-learning.json`；上限 500 词 / 1000 二元组；`directory == nil` 时只放内存 | `lastUsed` 是 ISO8601 字符串（见 §3-6）；`words(for:)` 按音节精确匹配用户词（见 §3-7） |
-| `Engine/Sources/XieJianEngine/PinyinEngine.swift` | 296 | 门面（`@MainActor`）：切分 → 查词 → 模糊/简拼/尾巴展开 → 排序；`candidates(for:)` / `commit(candidate:precedingText:)` / `clearUserData()` / `updateSettings(_:)` / `dictionaryInfo` | 排序 = 词频 + 长度加权（0.12×(字数−1)，上限 0.6）+ 自学习加分（log(count+1)×0.5，上限 2.0）+ 二元组加分（0.3）− 展开惩罚（模糊 −0.5、简拼 −0.3、尾巴 −0.15）；自造词基准分 −3.0 |
-| `Engine/Tests/XieJianEngineTests/EngineTests.swift` | 217 | 20 个单元测试：词典加载与信息、查词首选（中国/你好/我/的）、自造词、隔音符、模糊音、简拼、不完整尾巴、空输入/非法输入、切分（含长输入）、模糊音对照、自学习、文件格式、自学习开关 | `swift test`；词典用源码相对路径定位（`Keyboard/dict.bin`），不用 Bundle 资源 |
+| `Engine/Sources/XieJianEngine/Segmentation.swift` | 152 | 拼音切分：Beam 宽 8，支持 `'` 隔音符（`'` 前后必须在音节边界断开）、不完整末音节（尾巴是音节前缀时保留）；分数 = −0.1×音节数 +0.01×已覆盖字母数 −0.12（带尾巴，0.2.0 从 −0.05 改成 −0.12，见 §3-22：尾巴必须比完整音节罚得更重，否则 `xiejian` 的不完整切分会排在完整切分前面） | 切分不查词典（DESIGN §4.2 的词典概率打分是优化项，留待第二阶段评估） |
+| `Engine/Sources/XieJianEngine/UserLearning.swift` | 212 | 自学习：用户选词（词/拼音/次数/时间）+ 二元词组，存 App Group 的 `user-learning.json`；上限 500 词 / 1000 二元组；`directory == nil` 时只放内存；0.2.0 新增 `remove(word:)` / `contains(word:)` / `reload()`（长按候选删词用），以及 `ShortcutEntry` + `UserShortcuts`（读共享容器 `shortcuts.json`，`[{"code","phrase"}]`，简码精确匹配不区分大小写） | `lastUsed` 是 ISO8601 字符串（见 §3-6）；`words(for:)` 按音节精确匹配用户词（见 §3-7） |
+| `Engine/Sources/XieJianEngine/PinyinEngine.swift` | 446 | 门面（`@MainActor`）：切分 → 查词 → 模糊/简拼/尾巴展开 → 排序；`candidates(for:)` / `commit(candidate:precedingText:)` / `clearUserData()` / `updateSettings(_:)` / `dictionaryInfo`；0.2.0 新增：candidates() 第 0 步——快捷短语（分 1.0）、日期时间候选（分 0.5，riqi/rq、shijian/sj、xingqi/xq）、表情旗帜联想（分 −3.5，约 20 条映射），以及邻键纠错回退（候选 < 5 时，QWERTY 邻键一字母替换、只取完整切分、罚 −1.0）；`reloadUserData()` / `removeLearnedWord(_:)` / `isLearnedWord(_:)`（键盘每次出现重读用户数据、长按删词用） | 排序 = 词频 + 长度加权（0.12×(字数−1)，上限 0.6）+ 自学习加分（log(count+1)×0.5，上限 2.0）+ 二元组加分（0.3）− 展开惩罚（模糊 −0.5、简拼 −0.3、尾巴 −0.15）；自造词基准分 −3.0 |
+| `Engine/Tests/XieJianEngineTests/EngineTests.swift` | 302 | 23 个单元测试：词典加载与信息、查词首选（中国/你好/我/的）、自造词、隔音符、模糊音、简拼、不完整尾巴、空输入/非法输入、切分（含长输入）、模糊音对照、自学习、文件格式、自学习开关；0.2.0 新增 7 个：testXieJianFirstCandidate（xiejian 首选写简、无 歹/歇脚/斜角/斜交）、testCompleteSegmentationRanksFirst、testNeighborCorrection、testDateShortcuts、testEmojiSuggestion、testShortcutPhrase、testRemoveLearnedWord | `swift test`；词典用源码相对路径定位（`Keyboard/dict.bin`），不用 Bundle 资源 |
 
 ### 工具与数据
 
@@ -187,6 +188,15 @@ is a get-only property`）：`UIInputViewController` 的这个属性是只读的
 只能重写 getter。已把 `viewDidLoad` 里的赋值改成类级别
 `override var needsInputModeSwitchKey: Bool { false }`（自带 🌐 键的
 意图不变）。
+21. **全量静态排查（2026-12-06 05:09，构建 #10 进行中）**：工程文件、
+两个 target 的 Sources/Resources/Embed phases、构建设置、scheme、
+codemagic.yaml、两份 Info.plist、两份 entitlements、全部 import、
+扩展禁用 API、只读属性赋值、重复类型名、iOS 17+ API、设置键与
+App Group 字符串、图标文件、用户词文件格式——能静态查的都查了，
+没发现新的编译问题。只剩两条无害警告：`contentEdgeInsets` 在
+iOS 15 弃用（CandidateBarView:136）、键盘 Info.plist 里的
+UIDeviceFamily 会被 Xcode 覆盖。本地没有 Swift/Xcode，只能静态查，
+最终仍以构建机编译为准。
 19. **`FuzzyGroup` 在主 App 目标里定义了两次**（2026-12-06 Codemagic
 构建 #8，`Archive`：`'FuzzyGroup' is ambiguous for type lookup`）：
 引擎 `Settings.swift` 里已有 `public enum FuzzyGroup`（9 组，hF/rL
@@ -201,6 +211,40 @@ requirement in public protocol 'Identifiable'`）：`FuzzyGroup` 是引擎里
 的 public 枚举，扩展里满足 public 协议要求的成员也得是 public。已改
 成 `public var id: String { rawValue }`（`label` 不是协议要求，内部
 访问即可，不动）。
+22. **Beam 尾巴惩罚太轻，完整切分被不完整切分压住**（2026-12-06 0.2.0，
+用户反馈 `xiejian` 首选错成 歹）：尾巴惩罚 −0.05，完整音节代价
+−0.1 + 0.01×音节长，导致 `['xie'] + 尾巴 "jian"`（−0.12）排在完整
+`['xie','jian']`（−0.13）前面。Python 对照真实 dict.bin 模拟证明：
+按 shipped 代码 + 词典，`xiejian` 应出 [写简， 鞋匠， 蟹酱]，手机上
+显示的 [歹， 鞋匠， 歇脚， 斜角， 蟹酱， 斜交] 无法从代码 + 词典复现
+（歹 只在 [dai] 序列里出现一次，[xie,jiao] 的词与 jian 无模糊映射）——
+原因未定，不能瞎猜。已做的：尾巴惩罚改成 −0.12（Segmentation.swift），
+完整切分优先；加回归测试 testXieJianFirstCandidate /
+testCompleteSegmentationRanksFirst；让用户在 0.2.0 上重测 `xiejian`
+报首选，若 歹 再出现再加机上诊断。
+23. **0.2.0 原生布局对齐（2026-12-06 用户截图反馈）**：0.1.0 的问题——
+字母默认大写（init 没调 `setShiftState(.lower)`）、候选栏空闲时黑空
+（原生有预测行）、退格在第 1 行、回车在第 2 行、第 3 行放 ，。？ 标
+点键、底部第 5 条黑条（🌐/🎙）与 iOS 26 系统浅色 Dock 格格不入、
+拼音只显示在候选栏小字里（原生用 marked text 显示在输入框里）。
+0.2.0 已全改：退格第 3 行、回车底行、字母区无标点键、第 5 条删除、
+`needsInputModeSwitchKey` 不再重写（系统 Dock 提供切换）、拼音走
+`setMarkedText` + bufferCursor 插入点、启动调 `setShiftState(.lower)`。
+24. **液态玻璃（2026-12-06 用户“我要液态玻璃”）**：键盘背景 iOS 26+
+用 `UIGlassEffect`，低版本回退 `UIBlurEffect.systemMaterial`，`#available`
+守卫；若构建 SDK 里没有 `UIGlassEffect` 符号，构建会失败，届时只留
+blur 回退。主题 `.glass` 是默认；深色/浅色保留。
+25. **0.2.0 主 App 照 Lokey 重做（2026-12-06 用户“按照这个项目做”+
+“app 的 ui 做成这样”+“加入这些功能”）**：体验台（固定浅色页 + 深色
+Hero 卡 + 3 格数据 + 实时试打台 + 快捷手势卡）、手感设置（震动样式/
+强度、候选字号、按键预览、表情键、常驻标点、邻键纠错、首排上滑数字、
+长按空格移光标、双空格句号、括号自动闭合、日期时间候选、表情联想）、
+词库数据（同步状态卡、基础词库信息、个人词库、快捷短语、备份导出/
+恢复合并）、隐私与安全（GitHub 公开仓库 Link、引擎技术规格；0 网络
+框架与 0 Socket 符号是 App/Keyboard/Engine 源码 grep 实测结论）。
+**没做的 Lokey 功能**（交付时如实说）：26 键滑行输入、九宫格/双拼、
+盲打热区云图与热区自适应校准、Pro 付费墙、英文首字母自动大写、
+单手键盘/横屏分拆、简繁输出、外部 .lokeypack 包导入、Rime 词库导入/同步。
 
 ## 4. 已验证的事
 
@@ -212,12 +256,16 @@ requirement in public protocol 'Identifiable'`）：`FuzzyGroup` 是引擎里
 另有 10 个长串切分压力测试（zhongguorenmin、shanghaishizhang、beijingdaxue 等）全过。
 模拟还抓出过两个真 bug（上面 §3-10、§3-11），修完重跑全过。
 - **词典构建脚本自带校验**：`python3 Tools/build-dict.py --verify` 6/6 通过。
-- **pbxproj 结构校验**（`/tmp/validate_pbxproj.py`）：91 个对象、大括号/圆括号
+- **pbxproj 结构校验**（`/tmp/validate_pbxproj.py`）：94 个对象、大括号/圆括号
 平衡、所有引用的 ID 都有定义、所有文件引用都在磁盘上、31 个 BuildFile 的
 fileRef 都有效、7 个 Engine 文件被两个 target 各引用一次、Embed App Extensions
 阶段与 target 依赖正确、scheme 的 4 处 BlueprintIdentifier 与 target 一致、
 关键 buildSettings（bundle id、plist、entitlements、部署目标、Swift 版本、
 APPLICATION_EXTENSION_API_ONLY、AppIcon）都在正确位置——**全过**。
+- **0.2.0 尾巴惩罚修复的 Python 复核**：对照真实 `dict.bin` 重跑模拟，完整
+切分 `['xie','jian']` 现排第一；`zhongg` 仍走尾巴路径；`xi'an` 首选
+`[xi,an]`；长输入 `xiejianshurufa` 不受影响。新增的 7 个 Swift 单元测试
+本地没跑过（无 Swift 工具链），随 Codemagic 构建 #11 一起跑。
 - **格式校验**：4 个 plist、3 个 JSON、1 个 YAML 全部解析通过。
 
 ## 5. 未验证的事（必须上 Codemagic 编一次）
@@ -242,6 +290,17 @@ APPLICATION_EXTENSION_API_ONLY、AppIcon）都在正确位置——**全过**。
 回车上屏不换行 → 符号页 `'` 隔音符打 `xi'an` 出西安 → 退格长按连续删 →
 设置页改候选数后候选栏数量跟着变 → 向导里“允许完全访问”开关出现且状态同步 →
 主 App 改模糊音开关后键盘回来生效 → 自造词新增后能打出来。
+
+**0.2.0 新增上机必查**：打 `xiejian` 首选是不是写简（0.1.0 的异常：首选错成
+歹，见 §3-22；重测后报首选）→ 键盘默认小写 → 拼音以 marked text 显示在
+输入框里（不是候选栏小字）→ 退格在第 3 行、回车在底行、字母区无标点键、
+无第 5 条黑条（系统 Dock 的地球仪/麦克风正常出现）→ 液态玻璃效果（iOS 26+）
+→ 体验台 4 个 Tab 切换、Hero 卡状态、试打台唤起键盘 → 手感设置各开关改后
+键盘即时生效（震动样式/强度、候选字号、按键预览、表情键显隐、常驻标点、
+邻键纠错 `zhonggup` → 中国、首排上滑数字、长按空格移光标、双空格句号、
+括号自动闭合、日期候选 `riqi`、表情联想 `haha` → 😂）→ 快捷短语新增后
+输入简码首位出短语 → 长按候选栏个人词删除 → 备份导出/恢复合并 →
+隐私与安全页 GitHub 链接在 Safari 打开。
 
 ## 6. 已知风险与取舍
 

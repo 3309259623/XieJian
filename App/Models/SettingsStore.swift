@@ -24,9 +24,38 @@ final class SettingsStore: ObservableObject {
         static let candidateBarCount = "candidateBarCount"
         static let keySoundEnabled = "keySoundEnabled"
         static let hapticsEnabled = "hapticsEnabled"
+        /// 按键震动样式："off"（关闭）/ "light"（轻柔）/ "crisp"（清脆）。
+        /// 0.2.0 起替代 hapticsEnabled 开关（旧键只在首次迁移时读一次）。
+        static let hapticStyle = "hapticStyle"
+        /// 按键震动强度 0.0–1.0，默认 0.65。
+        static let hapticIntensity = "hapticIntensity"
         static let learnEnabled = "learnEnabled"
         static let theme = "theme"
         static let voiceEnabled = "voiceEnabled"
+        /// 候选字号："standard"（标准）/ "large"（大）/ "xlarge"（特大）。
+        static let candidateFontSize = "candidateFontSize"
+        /// 按键字符预览（点按字母键弹出放大气泡），默认开。
+        static let keyPreviewEnabled = "keyPreviewEnabled"
+        /// 显示左下角表情键，默认开；关了隐藏表情键，空格与 123 自动加宽。
+        static let showEmojiKey = "showEmojiKey"
+        /// 空格左侧常驻标点键："off"（关闭）/ "，" / "。"，默认关闭。
+        static let spacePunctKey = "spacePunctKey"
+        /// 连按两次空格输入句号，默认开。
+        static let doubleSpacePeriodEnabled = "doubleSpacePeriodEnabled"
+        /// 成对括号与引号自动闭合，默认关。
+        static let autoCloseBracketsEnabled = "autoCloseBracketsEnabled"
+        /// 首排按键上滑输入数字（Q–P 上滑出 1–0），默认关。
+        static let swipeUpDigitsEnabled = "swipeUpDigitsEnabled"
+        /// 输入中长按空格移动拼音光标，默认关。
+        static let longPressSpaceCursorEnabled = "longPressSpaceCursorEnabled"
+        /// 退格左滑清空时给震动确认，默认开。
+        static let backspaceSwipeHapticEnabled = "backspaceSwipeHapticEnabled"
+        /// 盲打邻键纠错，默认开。
+        static let neighborCorrectionEnabled = "neighborCorrectionEnabled"
+        /// 日期与时间快捷候选（riqi/rq、shijian/sj、xingqi/xq），默认开。
+        static let dateShortcutsEnabled = "dateShortcutsEnabled"
+        /// 候选栏表情与旗帜联想，默认开。
+        static let emojiSuggestionsEnabled = "emojiSuggestionsEnabled"
     }
 
     /// 默认开启的模糊音分组（rawValue 数组）。
@@ -57,10 +86,56 @@ final class SettingsStore: ObservableObject {
     @Published var hapticsEnabled: Bool {
         didSet { defaults.set(hapticsEnabled, forKey: Key.hapticsEnabled) }
     }
+    /// 按键震动样式："off" / "light" / "crisp"，默认 "light"（轻柔）。
+    @Published var hapticStyle: String {
+        didSet { defaults.set(hapticStyle, forKey: Key.hapticStyle) }
+    }
+    /// 按键震动强度 0.0–1.0，默认 0.65。
+    @Published var hapticIntensity: Double {
+        didSet { defaults.set(hapticIntensity, forKey: Key.hapticIntensity) }
+    }
     @Published var learnEnabled: Bool {
         didSet { defaults.set(learnEnabled, forKey: Key.learnEnabled) }
     }
-    /// "dark" / "light"，默认 "dark"。
+    /// 候选字号："standard" / "large" / "xlarge"，默认 "standard"。
+    @Published var candidateFontSize: String {
+        didSet { defaults.set(candidateFontSize, forKey: Key.candidateFontSize) }
+    }
+    @Published var keyPreviewEnabled: Bool {
+        didSet { defaults.set(keyPreviewEnabled, forKey: Key.keyPreviewEnabled) }
+    }
+    @Published var showEmojiKey: Bool {
+        didSet { defaults.set(showEmojiKey, forKey: Key.showEmojiKey) }
+    }
+    /// 空格左侧常驻标点键："off" / "，" / "。"，默认 "off"。
+    @Published var spacePunctKey: String {
+        didSet { defaults.set(spacePunctKey, forKey: Key.spacePunctKey) }
+    }
+    @Published var doubleSpacePeriodEnabled: Bool {
+        didSet { defaults.set(doubleSpacePeriodEnabled, forKey: Key.doubleSpacePeriodEnabled) }
+    }
+    @Published var autoCloseBracketsEnabled: Bool {
+        didSet { defaults.set(autoCloseBracketsEnabled, forKey: Key.autoCloseBracketsEnabled) }
+    }
+    @Published var swipeUpDigitsEnabled: Bool {
+        didSet { defaults.set(swipeUpDigitsEnabled, forKey: Key.swipeUpDigitsEnabled) }
+    }
+    @Published var longPressSpaceCursorEnabled: Bool {
+        didSet { defaults.set(longPressSpaceCursorEnabled, forKey: Key.longPressSpaceCursorEnabled) }
+    }
+    @Published var backspaceSwipeHapticEnabled: Bool {
+        didSet { defaults.set(backspaceSwipeHapticEnabled, forKey: Key.backspaceSwipeHapticEnabled) }
+    }
+    @Published var neighborCorrectionEnabled: Bool {
+        didSet { defaults.set(neighborCorrectionEnabled, forKey: Key.neighborCorrectionEnabled) }
+    }
+    @Published var dateShortcutsEnabled: Bool {
+        didSet { defaults.set(dateShortcutsEnabled, forKey: Key.dateShortcutsEnabled) }
+    }
+    @Published var emojiSuggestionsEnabled: Bool {
+        didSet { defaults.set(emojiSuggestionsEnabled, forKey: Key.emojiSuggestionsEnabled) }
+    }
+    /// "glass" / "dark" / "light"，默认 "glass"（液态玻璃，随系统深浅自适应）。
     @Published var theme: String {
         didSet { defaults.set(theme, forKey: Key.theme) }
     }
@@ -83,8 +158,24 @@ final class SettingsStore: ObservableObject {
         self.candidateBarCount = defaults.object(forKey: Key.candidateBarCount) as? Int ?? 8
         self.keySoundEnabled = defaults.object(forKey: Key.keySoundEnabled) as? Bool ?? false
         self.hapticsEnabled = defaults.object(forKey: Key.hapticsEnabled) as? Bool ?? true
+        // 震动样式：新键优先；没有新键时按旧开关迁移（关 → "off"，开 → "light"）。
+        self.hapticStyle = defaults.object(forKey: Key.hapticStyle) as? String
+            ?? (self.hapticsEnabled ? "light" : "off")
+        self.hapticIntensity = defaults.object(forKey: Key.hapticIntensity) as? Double ?? 0.65
         self.learnEnabled = defaults.object(forKey: Key.learnEnabled) as? Bool ?? true
-        self.theme = defaults.object(forKey: Key.theme) as? String ?? "dark"
+        self.candidateFontSize = defaults.object(forKey: Key.candidateFontSize) as? String ?? "standard"
+        self.keyPreviewEnabled = defaults.object(forKey: Key.keyPreviewEnabled) as? Bool ?? true
+        self.showEmojiKey = defaults.object(forKey: Key.showEmojiKey) as? Bool ?? true
+        self.spacePunctKey = defaults.object(forKey: Key.spacePunctKey) as? String ?? "off"
+        self.doubleSpacePeriodEnabled = defaults.object(forKey: Key.doubleSpacePeriodEnabled) as? Bool ?? true
+        self.autoCloseBracketsEnabled = defaults.object(forKey: Key.autoCloseBracketsEnabled) as? Bool ?? false
+        self.swipeUpDigitsEnabled = defaults.object(forKey: Key.swipeUpDigitsEnabled) as? Bool ?? false
+        self.longPressSpaceCursorEnabled = defaults.object(forKey: Key.longPressSpaceCursorEnabled) as? Bool ?? false
+        self.backspaceSwipeHapticEnabled = defaults.object(forKey: Key.backspaceSwipeHapticEnabled) as? Bool ?? true
+        self.neighborCorrectionEnabled = defaults.object(forKey: Key.neighborCorrectionEnabled) as? Bool ?? true
+        self.dateShortcutsEnabled = defaults.object(forKey: Key.dateShortcutsEnabled) as? Bool ?? true
+        self.emojiSuggestionsEnabled = defaults.object(forKey: Key.emojiSuggestionsEnabled) as? Bool ?? true
+        self.theme = defaults.object(forKey: Key.theme) as? String ?? "glass"
         self.voiceEnabled = defaults.object(forKey: Key.voiceEnabled) as? Bool ?? false
     }
 
@@ -135,5 +226,44 @@ extension FileManager {
     static var xieJianSharedContainer: URL? {
         FileManager.default.containerURL(
             forSecurityApplicationGroupIdentifier: SettingsStore.appGroupID)
+    }
+}
+
+// MARK: - 键盘启用状态（体验台 / 手感设置 / 词库数据共用）
+
+extension SettingsStore {
+    /// 读键盘写的心跳文件 heartbeat.json：added = 键盘已添加过，
+    /// fullAccess = 完全访问状态。读不到 = 尚未添加。
+    static func keyboardStatus() -> (added: Bool, fullAccess: Bool) {
+        guard let container = FileManager.xieJianSharedContainer,
+              let data = try? Data(contentsOf: container.appendingPathComponent("heartbeat.json")),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else {
+            return (false, false)
+        }
+        return (true, root["hasFullAccess"] as? Bool ?? false)
+    }
+
+    /// 共享容器里 user-learning.json 的词条数（体验台“自学习”格 / 词库数据页用）。
+    static func userWordCount() -> Int {
+        guard let container = FileManager.xieJianSharedContainer,
+              let data = try? Data(contentsOf: container.appendingPathComponent("user-learning.json")),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let words = root["words"] as? [[String: Any]]
+        else {
+            return 0
+        }
+        return words.count
+    }
+
+    /// 共享容器里 shortcuts.json 的短语条数（词库数据页用）。
+    static func shortcutCount() -> Int {
+        guard let container = FileManager.xieJianSharedContainer,
+              let data = try? Data(contentsOf: container.appendingPathComponent("shortcuts.json")),
+              let entries = try? JSONDecoder().decode([ShortcutEntry].self, from: data)
+        else {
+            return 0
+        }
+        return entries.count
     }
 }

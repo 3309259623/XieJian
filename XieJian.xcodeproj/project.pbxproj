@@ -27,6 +27,10 @@
 			isa = PBXBuildFile;
 			fileRef = 35BB430B3CD2183B67545A33 /* FAQView.swift */;
 		};
+		1DA0083E7A35C7D489F71083 /* PrivacyView.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = 7C9734E568E547EBEB47FEA2 /* PrivacyView.swift */;
+		};
 		208F1FBEB0A35A0D61F38FDC /* Dictionary.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = 046A8DD831A21EADC06A8073 /* Dictionary.swift */;
@@ -62,10 +66,6 @@
 		499F7CE0BD13CEC9177608D4 /* Settings.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = 6F535072BB7DA69CAA85DAFD /* Settings.swift */;
-		};
-		4B82826A0F328CF21A6F816E /* AboutView.swift */ = {
-			isa = PBXBuildFile;
-			fileRef = CC66A755D27CE6C4AB0D3E3A /* AboutView.swift */;
 		};
 		63E4BF8725601249D63865CD /* XieJianKeyboard.appex */ = {
 			isa = PBXBuildFile;
@@ -103,6 +103,10 @@
 		BAD7343A1A7F14C662FD4B5F /* SetupWizardView.swift */ = {
 			isa = PBXBuildFile;
 			fileRef = 67BC415D37E695C6A1F2976C /* SetupWizardView.swift */;
+		};
+		BF8E4F78D67B93CE98120CEA /* ExperienceView.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = D6836A49B8E1CC23D4282802 /* ExperienceView.swift */;
 		};
 		CAA94FFFA0441D9CBA58BE88 /* dict.bin */ = {
 			isa = PBXBuildFile;
@@ -239,6 +243,12 @@
 			path = KeyboardViewController.swift;
 			sourceTree = "<group>";
 		};
+		7C9734E568E547EBEB47FEA2 /* PrivacyView.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = PrivacyView.swift;
+			sourceTree = "<group>";
+		};
 		98DA7A26D7FF423D2EFB4BFC /* dict.bin */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = file;
@@ -300,12 +310,6 @@
 			path = Fuzzy.swift;
 			sourceTree = "<group>";
 		};
-		CC66A755D27CE6C4AB0D3E3A /* AboutView.swift */ = {
-			isa = PBXFileReference;
-			lastKnownFileType = sourcecode.swift;
-			path = AboutView.swift;
-			sourceTree = "<group>";
-		};
 		D2D446F5ADA74526945B8E7F /* Segmentation.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -322,6 +326,12 @@
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = ContentView.swift;
+			sourceTree = "<group>";
+		};
+		D6836A49B8E1CC23D4282802 /* ExperienceView.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ExperienceView.swift;
 			sourceTree = "<group>";
 		};
 		D938F914BE3CDBDD54B3BD9B /* SettingsStore.swift */ = {
@@ -378,7 +388,7 @@
 				DC6D78D433244F78466AB265 /* SettingsView.swift */,
 				40AAF921E9E7A6C824D95E4F /* VoiceSettingsView.swift */,
 				5C0CB952D31575BB96D9F06C /* UserWordsView.swift */,
-				CC66A755D27CE6C4AB0D3E3A /* AboutView.swift */,
+				7C9734E568E547EBEB47FEA2 /* PrivacyView.swift */,
 				35BB430B3CD2183B67545A33 /* FAQView.swift */,
 			)
 			;
@@ -576,11 +586,12 @@
 				6C58AC27591D27477C905EA3 /* XieJianApp.swift */,
 				796CDD4CA8ADD712EC6D2DB1 /* SettingsStore.swift */,
 				F6569093471CE867AA6F06C2 /* ContentView.swift */,
+				BF8E4F78D67B93CE98120CEA /* ExperienceView.swift */,
 				BAD7343A1A7F14C662FD4B5F /* SetupWizardView.swift */,
 				23F423C133C4A9A180E34B61 /* SettingsView.swift */,
 				CD44CB7E7EDF5CC5C800D8AD /* VoiceSettingsView.swift */,
 				F8198AC1F06779472307BE4A /* UserWordsView.swift */,
-				4B82826A0F328CF21A6F816E /* AboutView.swift */,
+				1DA0083E7A35C7D489F71083 /* PrivacyView.swift */,
 				18F44D59EBF29A5B362F4032 /* FAQView.swift */,
 				8BC768F99B25A1CD1FE496C7 /* Dictionary.swift */,
 				F57E8EFF01FDF977D4192FAF /* Fuzzy.swift */,
