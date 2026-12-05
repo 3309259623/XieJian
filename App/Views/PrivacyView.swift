@@ -20,7 +20,7 @@ struct PrivacyView: View {
             }
 
             // MARK: - 公开审计与官方网站
-            Section("公开审计与官方网站") {
+            Section {
                 Link(destination: URL(string: "https://github.com/3309259623/XieJian")!) {
                     HStack(spacing: 12) {
                         Image(systemName: "link")
@@ -42,12 +42,14 @@ struct PrivacyView: View {
                             .foregroundColor(Theme.secondary)
                     }
                 }
+            } header: {
+                Text("公开审计与官方网站")
             } footer: {
                 Text("点击将由系统 Safari 打开外部页面；写简主应用与键盘扩展保持 0 网络框架与 0 Socket 符号。")
             }
 
             // MARK: - 开源许可
-            Section("开源许可") {
+            Section {
                 Link(destination: URL(string: "https://github.com/rime/librime")!) {
                     licenseRow(title: "librime 1.18.0", sub: "Rime 输入法引擎 · BSD-3-Clause")
                 }
@@ -57,6 +59,8 @@ struct PrivacyView: View {
                 Link(destination: URL(string: "https://www.gnu.org/licenses/gpl-3.0.html")!) {
                     licenseRow(title: "GNU 通用公共许可证 v3.0", sub: "GPL-3.0 全文")
                 }
+            } header: {
+                Text("开源许可")
             } footer: {
                 Text("雾凇拼音的词库与方案按 GPL-3.0 分发，写简仓库公开可查。")
             }

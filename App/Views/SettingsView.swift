@@ -44,7 +44,7 @@ struct SettingsView: View {
             }
 
             // MARK: - 触感与声音
-            Section("触感与声音") {
+            Section {
                 // 按键震动反馈：样式分段 + 强度滑条。
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 12) {
@@ -77,6 +77,8 @@ struct SettingsView: View {
                 settingRow(icon: "speaker.wave.2", title: "按键音效") {
                     Toggle("", isOn: $settings.keySoundEnabled)
                 }
+            } header: {
+                Text("触感与声音")
             } footer: {
                 Text("受 iOS 系统权限限制，按键震动与音效需开启「允许完全访问」后生效。")
             }
@@ -135,7 +137,7 @@ struct SettingsView: View {
             }
 
             // MARK: - 盲打纠错与快捷手势
-            Section("盲打纠错与快捷手势") {
+            Section {
                 settingRow(icon: "wand.and.stars", title: "26 键盲打邻键纠错",
                            subtitle: "按错邻键时自动纠正，如 zhonggup → 中国") {
                     Toggle("", isOn: $settings.neighborCorrectionEnabled)
@@ -148,6 +150,8 @@ struct SettingsView: View {
                            subtitle: "敲拼音时也可长按空格移编码光标") {
                     Toggle("", isOn: $settings.longPressSpaceCursorEnabled)
                 }
+            } header: {
+                Text("盲打纠错与快捷手势")
             } footer: {
                 Text("手势：输入中长按空格横滑移光标；输入中左滑 ⌫ 清空拼音；长按候选栏里的个人词可删除；下拉候选栏展开全部候选，长按 ∨ 收起键盘。")
             }
@@ -189,7 +193,7 @@ struct SettingsView: View {
             }
 
             // MARK: - 自学习
-            Section("自学习") {
+            Section {
                 settingRow(icon: "brain.head.profile", title: "自学习",
                            subtitle: "记住你常选的词，往前排") {
                     Toggle("", isOn: $settings.learnEnabled)
@@ -203,6 +207,8 @@ struct SettingsView: View {
                         .font(.footnote)
                         .foregroundColor(Theme.secondary)
                 }
+            } header: {
+                Text("自学习")
             } footer: {
                 Text("只清除你在词库数据里加的自造词；打字时 Rime 自动记住的选词存在键盘自己的用户词库里，不在这里清除。")
             }

@@ -47,7 +47,7 @@ struct UserWordsView: View {
             }
 
             // MARK: - 基础词库与扩展包
-            Section("基础词库与扩展包") {
+            Section {
                 HStack(spacing: 12) {
                     Image(systemName: "book.closed")
                         .font(.title3)
@@ -87,12 +87,14 @@ struct UserWordsView: View {
                             .font(.headline)
                     }
                 }
+            } header: {
+                Text("基础词库与扩展包")
             } footer: {
                 Text("内置雾凇拼音 187.4 万词，预编译部署，随安装包内置；外部词库包导入第二阶段推出。词库：雾凇拼音，GPL-3.0。")
             }
 
             // MARK: - 个人词库与快捷短语
-            Section("个人词库与快捷短语") {
+            Section {
                 NavigationLink(destination: UserWordListView()) {
                     HStack(spacing: 12) {
                         Image(systemName: "person.crop.rectangle.stack")
@@ -125,12 +127,14 @@ struct UserWordsView: View {
                             .foregroundColor(Theme.secondary)
                     }
                 }
+            } header: {
+                Text("个人词库与快捷短语")
             } footer: {
                 Text("打字时选过的词由 Rime 自动记忆；自造词与快捷短语可进入列表新增或左滑删除。")
             }
 
             // MARK: - 无损备份与迁移
-            Section("无损备份与迁移") {
+            Section {
                 NavigationLink(destination: BackupView()) {
                     HStack(spacing: 12) {
                         Image(systemName: "arrow.triangle.2.circlepath")
@@ -143,6 +147,8 @@ struct UserWordsView: View {
                             .font(.headline)
                     }
                 }
+            } header: {
+                Text("无损备份与迁移")
             } footer: {
                 Text("备份只包含你的个人数据（用户词 + 快捷短语），不含内置词典；恢复时会用备份内容替换当前的用户词与快捷短语。")
             }
