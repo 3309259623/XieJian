@@ -97,9 +97,12 @@ final class EngineTests: XCTestCase {
 
     func testEmptyAndInvalidInput() async throws {
         let engine = try await makeEngine()
-        XCTAssertTrue(await engine.candidates(for: "").isEmpty)
-        XCTAssertTrue(await engine.candidates(for: "123").isEmpty)
-        XCTAssertTrue(await engine.candidates(for: "zhong1guo").isEmpty)
+        let empty = await engine.candidates(for: "")
+        XCTAssertTrue(empty.isEmpty)
+        let digits = await engine.candidates(for: "123")
+        XCTAssertTrue(digits.isEmpty)
+        let mixed = await engine.candidates(for: "zhong1guo")
+        XCTAssertTrue(mixed.isEmpty)
     }
 
     // MARK: - 切分与模糊音（内部 API）
@@ -159,7 +162,8 @@ final class EngineTests: XCTestCase {
             XCTAssertEqual(again.first?.text, "中国")
         }
         await engine.clearUserData()
-        XCTAssertEqual((await engine.candidates(for: "zhongguo")).first?.text, "中国")
+        let afterClear = await engine.candidates(for: "zhongguo")
+        XCTAssertEqual(afterClear.first?.text, "中国")
     }
 
     // MARK: - 用户词（自造词）

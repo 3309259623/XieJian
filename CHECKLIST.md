@@ -24,7 +24,9 @@
 `Engine/Package.swift` 仍保留，供 `swift test` 用；以后想改回 Package
 挂接，在 Xcode 里删掉两个 target 的 Engine 文件、加本地 Package 即可。
 - Codemagic（`codemagic.yaml`，workflow `xiejian-unsigned-ipa`，手动触发）：
-① `build-dict.py --verify` 编词典 → ② `cd Engine && swift test` 单元测试 →
+① `build-dict.py --download --verify` 编词典（构建机现场拉 CC-CEDICT +
+wordfreq 再编，已验证产物与本地编的字节一致；`Data/` 原料与 `dict.bin`
+不进仓库，见 `.gitignore`）→ ② `cd Engine && swift test` 单元测试 →
 ③ `xcodebuild archive CODE_SIGNING_ALLOWED=NO` → ④ ad-hoc 签名 →
 ⑤ 校验显示名 + appex 里有 `dict.bin` → ⑥ 打 IPA。
 产物：`XieJian-unsigned.ipa`、`XieJian.xcarchive.tgz`。
@@ -136,6 +138,11 @@
 11. **带不完整末音节的切分会查部分序列**：`xi'an` 的 `[xi] + 尾巴 "an"` 会把
 系/西（单字，词频高）排到西安前面。已改成：带尾巴的切分只做尾巴展开，
 不查部分序列；完整切分才查精确匹配。
+12. **测试里 `await` 写在 `XCTAssert(...)` 里编译不过**（2026-12-06 Codemagic
+首次构建 #1，Xcode 27.2，`Engine unit tests` 步骤失败）：`XCTAssertTrue(await
+engine.candidates(for: "").isEmpty)` 等 4 处——`await` 不能出现在 autoclosure
+参数里。已把 `await` 全部提到断言外面（先 `let x = await ...` 再断言 `x`）。
+同文件其他断言本来就是先取值再断言，不受影响。
 
 ## 4. 已验证的事
 
