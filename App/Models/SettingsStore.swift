@@ -196,10 +196,24 @@ final class SettingsStore: ObservableObject {
     }
 }
 
-/// 引擎 FuzzyGroup 的界面扩展：rawValue 即存进 UserDefaults 的字符串，与键盘扩展共用。
-/// 注意：FuzzyGroup 本体在引擎里（Engine/Sources/XieJianEngine/Settings.swift），
-/// 这里只补主 App 界面要用的 label / Identifiable，别再单独定义一个同名枚举
-/// （编译会报 ambiguous for type lookup，见 §3-19）。
+/// 模糊音分组：rawValue 即存进 UserDefaults 的字符串，与键盘扩展共用。
+/// 在主 App 内定义（不再引用引擎类型）；键盘扩展读同一组 rawValue 字符串。
+enum FuzzyGroup: String, CaseIterable {
+    case zhZ, chC, shS, nL, angAn, engEn, ingIn, hF, rL
+}
+
+/// 快捷短语条目，对应共享容器根目录 shortcuts.json 的 [{"code", "phrase"}]。
+struct ShortcutEntry: Decodable, Identifiable {
+    var code: String
+    var phrase: String
+
+    var id: String { code }
+
+    enum CodingKeys: String, CodingKey {
+        case code, phrase
+    }
+}
+
 extension FuzzyGroup: Identifiable {
     public var id: String { rawValue }
 
@@ -244,16 +258,16 @@ extension SettingsStore {
         return (true, root["hasFullAccess"] as? Bool ?? false)
     }
 
-    /// 共享容器里 user-learning.json 的词条数（体验台“自学习”格 / 词库数据页用）。
+    /// 共享容器 RimeData/custom_phrase.txt 里 `# 写简用户词` 标记之后的用户词条数
+    ///（体验台“自学习”格 / 词库数据页用）。文件不存在返回 0。
     static func userWordCount() -> Int {
-        guard let container = FileManager.xieJianSharedContainer,
-              let data = try? Data(contentsOf: container.appendingPathComponent("user-learning.json")),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let words = root["words"] as? [[String: Any]]
-        else {
-            return 0
-        }
-        return words.count
+        CustomPhraseFile.userLines().count
+    }
+
+    /// 共享容器下的 RimeData 目录（Rime 的 user 目录）；目录不存在返回 nil。
+    static func rimeDataDirectory() -> URL? {
+        FileManager.xieJianSharedContainer?
+            .appendingPathComponent("RimeData")
     }
 
     /// 共享容器里 shortcuts.json 的短语条数（词库数据页用）。
@@ -265,5 +279,91 @@ extension SettingsStore {
             return 0
         }
         return entries.count
+    }
+}
+
+// MARK: - Rime 用户词文件（custom_phrase.txt）
+
+/// 共享容器 RimeData/custom_phrase.txt 的读写。
+///
+/// 格式：每行 `词<Tab>编码`（可带第三列权重，写的时候不写权重）。
+/// 文件以 # 开头的行是注释，其中 `# 写简用户词` 这一行是标记：
+/// 用户词只写在标记之后，标记之前的行是雾凇自带的短语，一律不动。
+enum CustomPhraseFile {
+    /// 用户词标记行（必须整行精确匹配）。
+    static let marker = "# 写简用户词"
+
+    /// 新文件表头：照雾凇原文件开头的注释格式，两行说明 + 标记。
+    private static let newFileHeader = [
+        "# Rime table",
+        "# coding: utf-8",
+        "#@/db_name\tcustom_phrase.txt",
+        "#@/db_type\ttabledb",
+        "#",
+        "# 用户自造词：每行「词<Tab>编码」，编码用小写拼音字母。",
+        "# 标记以上的行是雾凇自带短语，不要动；用户词写在标记之后。",
+        "#",
+        marker,
+    ]
+
+    static func fileURL() -> URL? {
+        SettingsStore.rimeDataDirectory()?.appendingPathComponent("custom_phrase.txt")
+    }
+
+    /// 全文（UTF-8）；文件不存在返回 nil。
+    static func readText() -> String? {
+        guard let url = fileURL() else { return nil }
+        return try? String(contentsOf: url, encoding: .utf8)
+    }
+
+    /// 标记之后的有效行（非空、非 # 开头）。文件不存在或无标记返回 []。
+    static func userLines() -> [String] {
+        guard let text = readText() else { return [] }
+        let all = text.components(separatedBy: "\n")
+        guard let markerIndex = all.firstIndex(of: marker) else { return [] }
+        return all[(markerIndex + 1)...].filter { line in
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            return !trimmed.isEmpty && !trimmed.hasPrefix("#")
+        }
+    }
+
+    /// 只重写标记之后的部分，标记之前的行原样保留。
+    /// 文件不存在则新建（带表头 + 标记）；RimeData 目录不存在先建目录。
+    static func writeUserLines(_ lines: [String]) -> Bool {
+        guard let url = fileURL() else { return false }
+        do {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        } catch { return false }
+        var headLines: [String]
+        if let text = try? String(contentsOf: url, encoding: .utf8),
+           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let all = text.components(separatedBy: "\n")
+            if let markerIndex = all.firstIndex(of: marker) {
+                headLines = Array(all[...markerIndex])
+            } else {
+                headLines = all
+                while headLines.last?.isEmpty == true { headLines.removeLast() }
+                headLines.append(marker)
+            }
+        } else {
+            headLines = newFileHeader
+        }
+        let text = (headLines + lines).joined(separator: "\n") + "\n"
+        do {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            return true
+        } catch { return false }
+    }
+
+    /// 整文件写回（备份恢复用）；RimeData 目录不存在先建目录。
+    static func writeText(_ text: String) -> Bool {
+        guard let url = fileURL() else { return false }
+        do {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            return true
+        } catch { return false }
     }
 }

@@ -1,16 +1,17 @@
 // KeyboardViewController.swift
 // 写简键盘 — 键盘扩展入口（UIInputViewController 子类）
 // 职责：
-//   - 初始化拼音引擎（词典在扩展 bundle 内，mmap；失败则降级为纯字母直输，
+//   - 初始化 Rime 引擎（librime 1.18.0 + 雾凇拼音 rime_ice；失败则降级为纯字母直输，
 //     键盘仍能弹出）；
 //   - 每次出现时重读 App Group 里的设置并同步给引擎；
-//   - 维护拼音输入串 buffer，驱动候选栏与展开列表；
+//   - 以 Rime 的输入状态（isComposing / preedit / caretPos）驱动候选栏与展开列表，
+//     控制器不再自己维护拼音串；
 //   - 正在输入的拼音以 marked text 显示在输入框里（与原生键盘一致），
 //     候选栏只排候选词；
 //   - 处理空格 / 退格（长按连续删）/ 回车 / ⇧ / 123 / 表情；
 //   - 按键音、震动、心跳（viewDidAppear 写 heartbeat.json）。
 // 不做的事：不联网、不建后台线程、不放图片资源、不引用任何私有 API、
-// 不引用 Rime / Hamster 的任何东西。
+// 不引用 Hamster 的任何东西。
 // 布局照原生键盘（第 1 行 10 字母、第 2 行 9 字母、第 3 行 ⇧+7 字母+⌫、
 // 底行 123/表情/空格/⏎），背景液态玻璃；地球仪与麦克风由 iOS 26+ 的
 // 系统底座提供，键盘不自己画（0.1.0 的做法与底座重复、格格不入）。
@@ -23,7 +24,7 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: - 常量
 
     private static let appGroupIdentifier = "group.dev.xiejian.app.XieJian"
-    private static let version = "0.2.0"
+    private static let version = "0.3.0"
 
     // MARK: - 第二阶段接口
 
@@ -35,10 +36,9 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: - 状态
 
     private var keyboardView: KeyboardView!
-    private var engine: PinyinEngine?
-    private var buffer = ""
+    private var engine: RimeEngine?
     /// 最近一次查到的候选（缓存）。didReceiveMemoryWarning 时清空。
-    private var candidates: [Candidate] = []
+    private var candidates: [RimeCandidateItem] = []
 
     private var keySoundEnabled = false
     /// 按键震动样式："off" / "light"（轻柔）/ "crisp"（清脆）。
@@ -55,9 +55,6 @@ final class KeyboardViewController: UIInputViewController {
     private var shiftState: ShiftState = .lower
     private var isShowingSymbols = false
 
-    /// 拼音输入串里的光标位置（字符偏移，0...buffer.count；默认在末尾）。
-    /// 长按空格移光标时改它；字母进串、退格删字都按它走。
-    private var bufferCursor = 0
     /// 上一次点空格的时间（连按两次空格输入句号用）。
     private var lastSpaceTap: Date?
     private var doubleSpacePeriodEnabled = true
@@ -75,7 +72,7 @@ final class KeyboardViewController: UIInputViewController {
     /// 当前是否在输入框里挂着 marked text（正在输入的拼音串）。
     private var hasMarkedText = false
     /// 正在调用 setMarkedText（同步）：textDidChange 若因此触发，直接忽略，
-    /// 不清 buffer（见 textDidChange 的说明）。
+    /// 不清输入状态（见 textDidChange 的说明）。
     private var isSettingMarkedText = false
 
     /// 重用一个震动实例：不要每键都 new 一个。样式随设置变，见 applySettings。
@@ -102,7 +99,7 @@ final class KeyboardViewController: UIInputViewController {
         setupKeyboardView()
         setupExpandedCandidatesView()
         setupHeightConstraint()
-        initEngine(settings: settings.engineSettings)
+        initEngine()
         applySettings(settings)
         updateReturnKeyTitle()
     }
@@ -128,15 +125,16 @@ final class KeyboardViewController: UIInputViewController {
         stopBackspaceTimer()
         hideExpandedCandidates()
         keyboardView.hideEmojiPanel()
-        // 键盘收起时若还有未提交的拼音，把 marked text 还原成普通拼音字母，
-        // 别让输入框里留一段没有键盘能接的 marked text。
-        if !buffer.isEmpty {
-            buffer = ""
-            candidates = []
+        // 键盘收起时若还有未提交的拼音，先保存学习数据，再把 marked text
+        // 还原，别让输入框里留一段没有键盘能接的 marked text。
+        if engine?.isComposing == true {
+            engine?.syncUserData()
+            engine?.clearComposition()
             if hasMarkedText {
                 textDocumentProxy.unmarkText()
                 hasMarkedText = false
             }
+            candidates = []
             keyboardView.candidateBarView.update(candidates: [])
         }
     }
@@ -148,8 +146,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
-        // 扩展常驻按 30MB 预算：候选缓存是可丢的，清空即可（buffer 保留，
-        // 下一次按键会重新查引擎；引擎词典是 mmap，不占堆内存）。
+        // Rime 词典是 mmap/按需加载，不用特意处理；候选缓存是可丢的，清空即可。
         candidates = []
         hideExpandedCandidates()
         keyboardView.candidateBarView.update(candidates: [])
@@ -162,18 +159,19 @@ final class KeyboardViewController: UIInputViewController {
         // 但下面两种情况不是外部改动，不能清：
         //   1. 正在调用 setMarkedText（同步触发）：isSettingMarkedText 为 true；
         //   2. 输入框里挂着我们自己的 marked text（异步触发）：光标前的
-        //      文本以 buffer 结尾（marked text 包含在 documentContext 里）。
-        // 安全原因：本控制器所有 insertText 的调用点都在插入前已清空 buffer，
+        //      文本以 engine.preedit 结尾（marked text 包含在 documentContext 里）。
+        // 安全原因：本控制器所有 insertText 的调用点都在插入前已清空输入状态，
         // 所以这里清掉的只会是“光标已不在原处”的陈旧输入串。
-        if !buffer.isEmpty {
-            if isSettingMarkedText { return }
-            if let before = textDocumentProxy.documentContextBeforeInput,
-               before.hasSuffix(buffer) {
-                return
-            }
-            clearBuffer()
-            hideExpandedCandidates()
+        guard let engine, engine.isComposing else { return }
+        if isSettingMarkedText { return }
+        if let before = textDocumentProxy.documentContextBeforeInput,
+           before.hasSuffix(engine.preedit) {
+            return
         }
+        engine.clearComposition()
+        candidates = []
+        keyboardView.candidateBarView.update(candidates: [])
+        hideExpandedCandidates()
     }
 
     deinit {
@@ -214,7 +212,10 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: - 设置（与主 App 共用同一份，App Group UserDefaults）
 
     private struct LoadedSettings {
-        var engineSettings: EngineSettings
+        var fuzzyEnabled: Bool
+        var fuzzyGroups: Set<String>
+        var emojiSuggestionsEnabled: Bool
+        var learnEnabled: Bool
         var keySoundEnabled: Bool
         var hapticStyle: String
         var hapticIntensity: Double
@@ -249,17 +250,10 @@ final class KeyboardViewController: UIInputViewController {
             suite?.object(forKey: key) as? String ?? defaultValue
         }
 
-        var engineSettings = EngineSettings()
-        engineSettings.fuzzyEnabled = boolValue("fuzzyEnabled", default: true)
+        let fuzzyEnabled = boolValue("fuzzyEnabled", default: true)
         let fuzzyRawValues = suite?.object(forKey: "fuzzyGroups") as? [String]
             ?? ["zhZ", "chC", "shS", "nL", "angAn", "engEn", "ingIn"]
-        engineSettings.fuzzyGroups = Set(fuzzyRawValues.compactMap { FuzzyGroup(rawValue: $0) })
-        engineSettings.jianpinEnabled = boolValue("jianpinEnabled", default: true)
-        engineSettings.maxCandidates = intValue("maxCandidates", default: 50)
-        engineSettings.learnEnabled = boolValue("learnEnabled", default: true)
-        engineSettings.neighborCorrectionEnabled = boolValue("neighborCorrectionEnabled", default: true)
-        engineSettings.dateShortcutsEnabled = boolValue("dateShortcutsEnabled", default: true)
-        engineSettings.emojiSuggestionsEnabled = boolValue("emojiSuggestionsEnabled", default: true)
+        let fuzzyGroups = Set(fuzzyRawValues)
 
         // 震动样式：新键优先；没有新键时按旧 hapticsEnabled 开关迁移。
         let hapticStyle: String
@@ -272,11 +266,14 @@ final class KeyboardViewController: UIInputViewController {
         }
 
         return LoadedSettings(
-            engineSettings: engineSettings,
+            fuzzyEnabled: fuzzyEnabled,
+            fuzzyGroups: fuzzyGroups,
+            emojiSuggestionsEnabled: boolValue("emojiSuggestionsEnabled", default: true),
+            learnEnabled: boolValue("learnEnabled", default: true),
             keySoundEnabled: boolValue("keySoundEnabled", default: false),
             hapticStyle: hapticStyle,
             hapticIntensity: doubleValue("hapticIntensity", default: 0.65),
-            maxCandidates: engineSettings.maxCandidates,
+            maxCandidates: intValue("maxCandidates", default: 50),
             candidateBarCount: intValue("candidateBarCount", default: 8),
             candidateFontSize: stringValue("candidateFontSize", default: "standard"),
             keyPreviewEnabled: boolValue("keyPreviewEnabled", default: true),
@@ -307,7 +304,11 @@ final class KeyboardViewController: UIInputViewController {
         longPressSpaceCursorEnabled = settings.longPressSpaceCursorEnabled
         backspaceSwipeHapticEnabled = settings.backspaceSwipeHapticEnabled
         theme = settings.theme
-        engine?.updateSettings(settings.engineSettings)
+        engine?.applySettings(fuzzyEnabled: settings.fuzzyEnabled,
+                              fuzzyGroups: settings.fuzzyGroups,
+                              emojiSuggestionsEnabled: settings.emojiSuggestionsEnabled,
+                              learnEnabled: settings.learnEnabled,
+                              maxCandidates: settings.maxCandidates)
         keyboardView.applyTheme(theme)
         keyboardView.setKeyPreviewsEnabled(settings.keyPreviewEnabled)
         keyboardView.setEmojiKeyVisible(settings.showEmojiKey)
@@ -317,28 +318,17 @@ final class KeyboardViewController: UIInputViewController {
         keyboardView.candidateBarView.setCandidateFontSize(settings.candidateFontSize)
         view.backgroundColor = theme.keyboardBackground
         // 设置变了，已查出的候选可能不再适用，有输入串就重查一次。
-        if !buffer.isEmpty {
+        if engine?.isComposing == true {
             refreshCandidates()
         }
     }
 
     // MARK: - 引擎初始化
 
-    private func initEngine(settings: EngineSettings) {
-        guard let dictionaryURL = Bundle.main.url(forResource: "dict", withExtension: "bin") else {
-            enterDegradedMode()
-            return
-        }
-        // 拿不到共享容器就传 nil：表示无完全访问，学习只做内存内。
-        let userDataDirectory = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: Self.appGroupIdentifier)
-        do {
-            engine = try PinyinEngine(dictionaryURL: dictionaryURL,
-                                      userDataDirectory: userDataDirectory,
-                                      settings: settings)
-        } catch {
+    private func initEngine() {
+        engine = RimeEngine()
+        if engine == nil {
             // 初始化失败也要能弹出键盘：降级成纯字母直输。
-            engine = nil
             enterDegradedMode()
         }
     }
@@ -372,14 +362,7 @@ final class KeyboardViewController: UIInputViewController {
             enterDegradedMode()
             return
         }
-        guard !buffer.isEmpty else {
-            candidates = []
-            keyboardView.candidateBarView.update(candidates: [])
-            reloadExpandedCandidates()
-            updateMarkedText()
-            return
-        }
-        candidates = engine.candidates(for: buffer)
+        candidates = engine.candidates
         keyboardView.candidateBarView.update(
             candidates: Array(candidates.prefix(candidateBarCount).map(\.text)))
         reloadExpandedCandidates()
@@ -388,10 +371,11 @@ final class KeyboardViewController: UIInputViewController {
 
     /// 把正在输入的拼音串以 marked text 挂到输入框里（与原生键盘一致）：
     /// 用户边敲边在输入框里看到拼音，选词上屏时 insertText 会替换掉它。
-    /// buffer 为空时取消 marked text。个别不支持 marked text 的输入框里
+    /// 未在输入时取消 marked text。个别不支持 marked text 的输入框里
     /// setMarkedText 是空操作，候选栏仍正常显示候选词。
+    /// preedit 里可能带空格（如 "xie jian"），直接当 marked text 用。
     private func updateMarkedText() {
-        if buffer.isEmpty {
+        guard let engine, engine.isComposing else {
             if hasMarkedText {
                 textDocumentProxy.unmarkText()
                 hasMarkedText = false
@@ -400,24 +384,21 @@ final class KeyboardViewController: UIInputViewController {
         }
         isSettingMarkedText = true
         textDocumentProxy.setMarkedText(
-            buffer, selectedRange: NSRange(location: bufferCursor, length: 0))
+            engine.preedit, selectedRange: NSRange(location: engine.preeditCursor, length: 0))
         isSettingMarkedText = false
         hasMarkedText = true
     }
 
     private func clearBuffer() {
-        buffer = ""
-        bufferCursor = 0
+        engine?.clearComposition()
         refreshCandidates()
     }
 
     private func commitCandidate(at index: Int) {
         guard index >= 0, index < candidates.count else { return }
-        let candidate = candidates[index]
-        engine?.commit(candidate: candidate,
-                       precedingText: textDocumentProxy.documentContextBeforeInput)
+        guard let text = engine?.selectCandidate(at: index) else { return }
         hideExpandedCandidates()
-        textDocumentProxy.insertText(candidate.text)
+        textDocumentProxy.insertText(text)
         clearBuffer()
     }
 
@@ -426,9 +407,9 @@ final class KeyboardViewController: UIInputViewController {
     /// - 注意：输入串查不到任何候选时，把输入串原文直接上屏（不让按键无反应）。
     @discardableResult
     private func commitFirstCandidate() -> Bool {
-        guard !buffer.isEmpty else { return false }
+        guard engine?.isComposing == true else { return false }
         if candidates.isEmpty {
-            let raw = buffer
+            let raw = engine?.inputText ?? ""
             hideExpandedCandidates()
             textDocumentProxy.insertText(raw)
             clearBuffer()
@@ -475,40 +456,31 @@ final class KeyboardViewController: UIInputViewController {
             }
             return
         }
-        // 'v' 直接进 buffer（引擎内部把 v 当 ü 处理）。
-        // 字母插在 bufferCursor 处（长按空格移光标后，光标可能不在末尾）。
-        let index = buffer.index(buffer.startIndex, offsetBy: bufferCursor)
-        buffer.insert(Character(letter), at: index)
-        bufferCursor += 1
+        _ = engine?.feedKey(Int(letter.utf8.first!))
         refreshCandidates()
     }
 
-    /// 隔音符 '：有拼音输入串时进 buffer（引擎按 ' 切分音节，如 xi'an）；
-    /// 空串时直接上屏一个 '。符号页第 3 行有这个键。
+    /// 隔音符 '：有拼音输入串时喂给 Rime（schema 按 ' 切分音节，如 xi'an）；
+    /// 空闲时直接上屏一个 '。符号页第 3 行有这个键。
     private func handleApostrophe() {
-        guard !buffer.isEmpty else {
+        guard engine?.isComposing == true else {
             textDocumentProxy.insertText("'")
             return
         }
-        guard !buffer.hasSuffix("'") else { return } // 连续两个 ' 无意义
-        buffer.append("'")
+        _ = engine?.feedKey(0x27)
         refreshCandidates()
     }
 
     private func handleBackspaceOnce() {
-        if !buffer.isEmpty, bufferCursor > 0 {
-            // 删光标前一个字母（长按空格移光标后，光标可能不在末尾）。
-            let index = buffer.index(buffer.startIndex, offsetBy: bufferCursor - 1)
-            buffer.remove(at: index)
-            bufferCursor -= 1
+        if engine?.backspace() == true {
             refreshCandidates()
-        } else if buffer.isEmpty {
+        } else {
             textDocumentProxy.deleteBackward()
         }
     }
 
     private func handleSpace() {
-        if buffer.isEmpty {
+        if engine?.isComposing != true {
             // 连按两次空格输入句号：第二次点下时光标前正好是上一次点的空格，
             // 且前面还有正文（不在文首），删掉空格改插句号。
             let now = Date()
@@ -530,7 +502,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func handleReturn() {
-        if buffer.isEmpty {
+        if engine?.isComposing != true {
             textDocumentProxy.insertText("\n")
         } else {
             // 拼音输入中时先上屏首选，不换行（防误触）。
@@ -779,7 +751,7 @@ extension KeyboardViewController: KeyboardViewDelegate {
     func keyboardViewDidSwipeLeftOnBackspace(_ view: KeyboardView) {
         // 退格左滑清空：只清待上屏的拼音串（已有文字不动），再给个震动确认。
         stopBackspaceTimer()
-        guard !buffer.isEmpty else { return }
+        guard engine?.isComposing == true else { return }
         clearBuffer()
         playSwipeClearFeedback()
     }
@@ -822,11 +794,11 @@ extension KeyboardViewController: KeyboardViewDelegate {
         lastSpacePanX = 0
     }
 
-    /// 移光标：有拼音输入串时移拼音串里的光标（bufferCursor），
+    /// 移光标：有拼音输入串时移 Rime 输入串里的光标（caretPos），
     /// 空串时移正文光标（系统行为，长按空格滑光标）。
     private func moveCursor(by delta: Int) {
-        if !buffer.isEmpty {
-            bufferCursor = min(max(bufferCursor + delta, 0), buffer.count)
+        if let engine, engine.isComposing {
+            engine.setCaretPos(max(0, min(engine.caretPos + delta, engine.inputText.count)))
             refreshCandidates() // 更新 marked text 里的光标位置
         } else {
             textDocumentProxy.adjustTextPosition(byOffset: delta)
@@ -834,7 +806,7 @@ extension KeyboardViewController: KeyboardViewDelegate {
     }
 
     func keyboardView(_ view: KeyboardView, didTapSymbol symbol: String) {
-        // 隔音符不走“先上屏候选再插符号”的路：它要进 buffer 参与切分。
+        // 隔音符不走“先上屏候选再插符号”的路：它要进 Rime 参与切分。
         if symbol == "'" {
             handleApostrophe()
             return
@@ -864,9 +836,10 @@ extension KeyboardViewController: CandidateBarViewDelegate {
     }
 
     func candidateBarView(_ view: CandidateBarView, didLongPressCandidate text: String) {
-        // 长按候选删词：只删个人常用词 / 自造词（学习数据里的），词典词不动。
-        guard let engine, engine.isLearnedWord(text) else { return }
-        engine.removeLearnedWord(text)
+        // Rime 的 delete_candidate 只删用户词库里的词，词典词不受影响。
+        guard let engine,
+              let idx = candidates.firstIndex(where: { $0.text == text }) else { return }
+        guard engine.deleteCandidate(at: idx) else { return }
         refreshCandidates()
         playSwipeClearFeedback()
     }

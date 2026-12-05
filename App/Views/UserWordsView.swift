@@ -57,9 +57,9 @@ struct UserWordsView: View {
                         .cornerRadius(10)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
-                            Text("当前启用 · 内置基础词库")
+                            Text("当前启用 · 基础词库")
                                 .font(.headline)
-                            Text("按需直读")
+                            Text("预编译")
                                 .font(.caption.weight(.semibold))
                                 .foregroundColor(Theme.secondary)
                                 .padding(.horizontal, 8)
@@ -67,7 +67,10 @@ struct UserWordsView: View {
                                 .background(Color(red: 0.93, green: 0.93, blue: 0.95))
                                 .cornerRadius(10)
                         }
-                        Text("中文词条 99,558 · 音节序列 64,970 · 词典体积 3.5 MB")
+                        Text("雾凇拼音 2026.06.30（librime 1.18.0）")
+                            .font(.subheadline)
+                            .foregroundColor(Theme.secondary)
+                        Text("中文词条 1,873,609 · 音节序列 以部署产物为准 · 词典体积 约 41 MB")
                             .font(.subheadline)
                             .foregroundColor(Theme.secondary)
                     }
@@ -85,7 +88,7 @@ struct UserWordsView: View {
                     }
                 }
             } footer: {
-                Text("内置 9.9 万词开放许可纯净词库，按需直读不占运行内存；外部词库包导入第二阶段推出。授权协议 CC-BY-SA-4.0（CC-CEDICT、wordfreq）。")
+                Text("内置雾凇拼音 187.4 万词，预编译部署，随安装包内置；外部词库包导入第二阶段推出。词库：雾凇拼音，GPL-3.0。")
             }
 
             // MARK: - 个人词库与快捷短语
@@ -123,7 +126,7 @@ struct UserWordsView: View {
                     }
                 }
             } footer: {
-                Text("日常选词会自动记入本机词库；长按候选栏中的个人词可删除，也可进入列表左滑管理。")
+                Text("打字时选过的词由 Rime 自动记忆；自造词与快捷短语可进入列表新增或左滑删除。")
             }
 
             // MARK: - 无损备份与迁移
@@ -141,7 +144,7 @@ struct UserWordsView: View {
                     }
                 }
             } footer: {
-                Text("备份只包含你的个人数据（学习词库 + 快捷短语），不含内置词典；恢复时按词条合并，不覆盖已有的词。")
+                Text("备份只包含你的个人数据（用户词 + 快捷短语），不含内置词典；恢复时会用备份内容替换当前的用户词与快捷短语。")
             }
         }
         .listStyle(.insetGrouped)
@@ -165,17 +168,16 @@ struct DictionaryInfoView: View {
     var body: some View {
         List {
             Section("内置基础词库") {
-                infoRow("词典文件", "dict.bin（随安装包内置）")
-                infoRow("词典体积", "3.5 MB")
-                infoRow("中文词条", "99,558")
-                infoRow("音节序列", "64,970")
-                infoRow("音节", "416")
-                infoRow("词典加载机制", "只读零拷贝 mmap")
-                infoRow("构建脚本", "Tools/build-dict.py（构建机现场编译）")
+                infoRow("词典文件", "Rime 部署产物（.table.bin / .prism.bin，随安装包内置）")
+                infoRow("词典体积", "约 41 MB（预编译）")
+                infoRow("中文词条", "1,873,609")
+                infoRow("音节序列", "以部署产物为准")
+                infoRow("词典加载机制", "Rime 引擎加载（预编译部署）")
+                infoRow("部署方式", "构建机预编译（rime_deployer 部署）")
             }
             Section("数据来源与许可证") {
-                infoRow("词条", "CC-CEDICT（CC BY-SA 4.0）")
-                infoRow("词频", "wordfreq（CC BY-SA 4.0，含 SUBTLEX-CH）")
+                infoRow("词库与方案", "雾凇拼音 rime-ice 2026.06.30（GPL-3.0）")
+                infoRow("引擎", "librime 1.18.0（BSD-3-Clause）")
             }
         }
         .listStyle(.insetGrouped)
@@ -200,16 +202,15 @@ struct DictionaryInfoView: View {
 
 // MARK: - 本地常用与自造词库（原用户词库页，改成子页）
 
-/// 读共享容器里的 user-learning.json。
-///
-/// 文件格式：
-/// {"words": [{"text": String, "syllables": [String], "count": Int, "lastUsed": ISO8601}],
-///  "bigrams": [...]}
-/// bigrams 的结构由引擎定，本页不解析、不改动，保存时原样写回。
+/// 用户词：读共享容器 RimeData/custom_phrase.txt 里
+/// `# 写简用户词` 标记之后的行，每行 `词<Tab>编码`。
+/// 标记之前的行是雾凇自带短语，本页只读不写（见 CustomPhraseFile）。
 struct UserWordListView: View {
     @EnvironmentObject private var settings: SettingsStore
 
     @State private var words: [UserWordEntry] = []
+    /// 标记之后无法解析的行（无 Tab 等），原样保留、保存时写回。
+    @State private var preservedLines: [String] = []
     @State private var loadError: String?
     @State private var newText = ""
     @State private var newPinyin = ""
@@ -239,13 +240,13 @@ struct UserWordListView: View {
                 }
             }
 
-            Section("已学习的词") {
+            Section("已保存的用户词") {
                 if let loadError {
                     Text(loadError)
                         .font(.footnote)
                         .foregroundColor(Theme.secondary)
                 } else if words.isEmpty {
-                    Text("还没有学习到的词。打字时多选词，选过的词会自动出现在这里；也可以在上面新增自造词。")
+                    Text("还没有用户词。在上面新增自造词；打字时选过的词由 Rime 自动记忆，不在这里列出。")
                         .font(.footnote)
                         .foregroundColor(Theme.secondary)
                 } else {
@@ -254,21 +255,11 @@ struct UserWordListView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(word.text)
                                     .font(.headline)
-                                Text(word.syllables.joined(separator: "'"))
+                                Text(word.code)
                                     .font(.subheadline)
                                     .foregroundColor(Theme.secondary)
                             }
                             Spacer()
-                            VStack(alignment: .trailing, spacing: 4) {
-                                Text("用过 \(word.count) 次")
-                                    .font(.subheadline)
-                                    .foregroundColor(Theme.secondary)
-                                if let lastUsed = word.lastUsed {
-                                    Text(lastUsed, style: .date)
-                                        .font(.footnote)
-                                        .foregroundColor(Theme.secondary)
-                                }
-                            }
                         }
                     }
                     .onDelete(perform: deleteWords)
@@ -288,57 +279,46 @@ struct UserWordListView: View {
         .onAppear { loadWords() }
     }
 
-    // MARK: - 文件读写
-
-    private func learningFileURL() -> URL? {
-        FileManager.xieJianSharedContainer?
-            .appendingPathComponent("user-learning.json")
-    }
+    // MARK: - 文件读写（custom_phrase.txt 标记之后的部分）
 
     /// 读文件；读不到文件时显示空态（不是错误）。
     private func loadWords() {
         loadError = nil
-        guard let url = learningFileURL() else {
+        guard CustomPhraseFile.fileURL() != nil else {
             loadError = "拿不到共享容器（App Group 不可用），无法读取用户词库。"
             words = []
+            preservedLines = []
             return
         }
-        guard let data = try? Data(contentsOf: url) else {
-            // 文件不存在：键盘还没写过学习数据，显示空态。
-            words = []
-            return
+        let lines = CustomPhraseFile.userLines()
+        var entries: [UserWordEntry] = []
+        var kept: [String] = []
+        var seenTexts = Set<String>()
+        for line in lines {
+            let parts = line.split(separator: "\t", omittingEmptySubsequences: false)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count >= 2, !parts[0].isEmpty, !parts[1].isEmpty else {
+                kept.append(line)
+                continue
+            }
+            guard seenTexts.insert(parts[0]).inserted else { continue }
+            entries.append(UserWordEntry(text: parts[0], code: parts[1]))
         }
-        guard
-            let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-            let rawWords = root["words"] as? [[String: Any]]
-        else {
-            loadError = "user-learning.json 格式不对，无法读取。"
-            words = []
-            return
-        }
-        words = rawWords.compactMap { UserWordEntry(dict: $0) }
-            .sorted { $0.count > $1.count }
+        words = entries
+        preservedLines = kept
     }
 
-    /// 整文件读出、只改 words 数组、原样写回（bigrams 不动）。
+    /// 只重写标记之后的部分（标记之前雾凇自带短语不动）；目录不存在先建。
     private func saveWords() -> Bool {
-        guard let url = learningFileURL() else {
+        guard CustomPhraseFile.fileURL() != nil else {
             saveMessage = "拿不到共享容器，保存失败。"
             return false
         }
-        var root: [String: Any] = [:]
-        if let data = try? Data(contentsOf: url),
-           let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            root = existing
-        }
-        root["words"] = words.map { $0.dictionary }
-        do {
-            let data = try JSONSerialization.data(
-                withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
-            try data.write(to: url, options: [.atomic])
+        let lines = words.map { "\($0.text)\t\($0.code)" } + preservedLines
+        if CustomPhraseFile.writeUserLines(lines) {
             return true
-        } catch {
-            saveMessage = "保存失败：\(error.localizedDescription)"
+        } else {
+            saveMessage = "保存失败：写不进 custom_phrase.txt。"
             return false
         }
     }
@@ -366,13 +346,12 @@ struct UserWordListView: View {
             formError = "拼音里不能有连续或首尾的 '，每个音节至少一个字母。"
             return
         }
+        // 存进 custom_phrase.txt 的编码不带隔音符，如 zhongguo。
+        let code = syllables.joined()
         if let existing = words.firstIndex(where: { $0.text == text }) {
-            words[existing].syllables = syllables
-            words[existing].count += 1
-            words[existing].lastUsed = Date()
+            words[existing].code = code
         } else {
-            words.append(UserWordEntry(
-                text: text, syllables: syllables, count: 1, lastUsed: Date()))
+            words.append(UserWordEntry(text: text, code: code))
         }
         if saveWords() {
             saveMessage = "已保存「\(text)」，键盘下次出现即生效。"
@@ -389,53 +368,20 @@ struct UserWordListView: View {
     }
 }
 
-/// 一条用户词。lastUsed 解析失败时只丢时间，不丢整条词。
+/// 一条用户词，对应 custom_phrase.txt 里的一行 `词<Tab>编码`。
+/// code 是不带隔音符的拼音编码，如 zhongguo。
 struct UserWordEntry: Identifiable {
     let id = UUID()
     var text: String
-    var syllables: [String]
-    var count: Int
-    var lastUsed: Date?
-
-    init(text: String, syllables: [String], count: Int, lastUsed: Date?) {
-        self.text = text
-        self.syllables = syllables
-        self.count = count
-        self.lastUsed = lastUsed
-    }
-
-    init?(dict: [String: Any]) {
-        guard let text = dict["text"] as? String, !text.isEmpty,
-              let syllables = dict["syllables"] as? [String], !syllables.isEmpty
-        else { return nil }
-        self.text = text
-        self.syllables = syllables
-        self.count = dict["count"] as? Int ?? 1
-        if let lastUsedString = dict["lastUsed"] as? String {
-            self.lastUsed = ISO8601Date.parse(lastUsedString)
-        } else {
-            self.lastUsed = nil
-        }
-    }
-
-    var dictionary: [String: Any] {
-        var dict: [String: Any] = [
-            "text": text,
-            "syllables": syllables,
-            "count": count,
-        ]
-        if let lastUsed {
-            dict["lastUsed"] = ISO8601Date.string(from: lastUsed)
-        }
-        return dict
-    }
+    var code: String
 }
 
 // MARK: - 自定义快捷短语
 
 /// 快捷短语：简码 → 短语，存在共享容器的 shortcuts.json。
-/// 格式与引擎 UserShortcuts 读的格式一致：[{"code": String, "phrase": String}]。
-/// 输入简码后候选栏首位即出短语（引擎在 candidates() 里优先返回）。
+/// 格式：[{"code": String, "phrase": String}]。
+/// 快捷短语由键盘 Swift 层读取 shortcuts.json，与 Rime 无关；
+/// 输入简码后候选栏首位即出短语（键盘 Swift 层优先返回）。
 struct ShortcutsView: View {
     @State private var shortcuts: [ShortcutEntry] = []
     @State private var loadError: String?
@@ -579,7 +525,7 @@ struct ShortcutsView: View {
 // MARK: - 无损备份与迁移
 
 /// 个人数据备份与迁移：导出 = 把合并 JSON 写进临时文件，用 ShareLink 分享；
-/// 恢复 = fileImporter 读回 JSON，校验后按词条合并写回共享容器（只写备份里有的文件）。
+/// 恢复 = fileImporter 读回 JSON，校验后按文件名写回对应位置（只写备份里有的文件）。
 struct BackupView: View {
     @State private var backupFileURL: URL?
     @State private var showImporter = false
@@ -588,7 +534,7 @@ struct BackupView: View {
     var body: some View {
         List {
             Section("导出备份") {
-                Text("备份只包含你的个人数据（学习词库 + 快捷短语），不含内置词典。")
+                Text("备份只包含你的个人数据（用户词 + 快捷短语），不含内置词典。")
                     .font(.subheadline)
                     .foregroundColor(Theme.secondary)
                 Button("生成备份文件") { buildBackup() }
@@ -600,7 +546,7 @@ struct BackupView: View {
                 }
             }
             Section("恢复备份") {
-                Text("恢复时按词条合并，不覆盖已有的词；备份里没有的文件不改动。")
+                Text("恢复时会用备份内容替换当前的用户词与快捷短语；备份里没有的文件不改动。")
                     .font(.subheadline)
                     .foregroundColor(Theme.secondary)
                 Button("选择备份文件恢复") { showImporter = true }
@@ -638,14 +584,19 @@ struct BackupView: View {
             return
         }
         var root: [String: Any] = ["version": 1]
-        for name in ["user-learning.json", "shortcuts.json"] {
-            if let url = containerFile(name),
-               let data = try? Data(contentsOf: url),
-               let object = try? JSONSerialization.jsonObject(with: data) {
-                root[name] = object
-            } else {
-                root[name] = NSNull()
-            }
+        // 用户词：custom_phrase.txt 整个文件当文本存进 customPhrase。
+        if let text = CustomPhraseFile.readText() {
+            root["customPhrase"] = text
+        } else {
+            root["customPhrase"] = NSNull()
+        }
+        // 快捷短语：shortcuts.json 解析后存进 shortcuts。
+        if let url = containerFile("shortcuts.json"),
+           let data = try? Data(contentsOf: url),
+           let object = try? JSONSerialization.jsonObject(with: data) {
+            root["shortcuts"] = object
+        } else {
+            root["shortcuts"] = NSNull()
         }
         do {
             let data = try JSONSerialization.data(
@@ -679,75 +630,30 @@ struct BackupView: View {
             return
         }
         var restored: [String] = []
-        // 学习词库：必须是含 words 数组的字典；按词条合并（同词取次数多的，
-        // 缺的追加；bigrams 只追加没有的），不覆盖已有的词。
-        if let learning = root["user-learning.json"] as? [String: Any],
-           let backupWords = learning["words"] as? [[String: Any]],
-           let url = containerFile("user-learning.json") {
-            var merged: [String: Any] = [:]
-            if let data = try? Data(contentsOf: url),
-               let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                merged = existing
-            }
-            var existingWords = merged["words"] as? [[String: Any]] ?? []
-            for backupWord in backupWords {
-                guard let text = backupWord["text"] as? String, !text.isEmpty else { continue }
-                if let index = existingWords.firstIndex(where: { $0["text"] as? String == text }) {
-                    let oldCount = existingWords[index]["count"] as? Int ?? 0
-                    let newCount = backupWord["count"] as? Int ?? 0
-                    if newCount > oldCount {
-                        existingWords[index] = backupWord
-                    }
-                } else {
-                    existingWords.append(backupWord)
-                }
-            }
-            merged["words"] = existingWords
-            if let backupBigrams = learning["bigrams"] as? [[String: Any]] {
-                var existingBigrams = merged["bigrams"] as? [[String: Any]] ?? []
-                let existingKeys = Set(existingBigrams.compactMap {
-                    try? JSONSerialization.data(withJSONObject: $0)
-                }.map { String(decoding: $0, as: UTF8.self) })
-                for bigram in backupBigrams {
-                    guard let keyData = try? JSONSerialization.data(withJSONObject: bigram) else { continue }
-                    let key = String(decoding: keyData, as: UTF8.self)
-                    if !existingKeys.contains(key) {
-                        existingBigrams.append(bigram)
-                    }
-                }
-                merged["bigrams"] = existingBigrams
-            }
-            if let out = try? JSONSerialization.data(
-                withJSONObject: merged, options: [.prettyPrinted, .sortedKeys]) {
-                try? out.write(to: url, options: [.atomic])
-                restored.append("学习词库")
+        // 用户词：customPhrase 是 custom_phrase.txt 的全文；JSON 字符串本身即
+        // Unicode 文本，整文件写回 RimeData 目录（目录不存在先建）。
+        if let phraseText = root["customPhrase"] as? String,
+           !phraseText.isEmpty {
+            if CustomPhraseFile.writeText(phraseText) {
+                restored.append("用户词")
             }
         }
-        // 快捷短语：必须是 [{code, phrase}] 数组；同简码以备份的为准，缺的追加。
-        if let shortcuts = root["shortcuts.json"] as? [[String: Any]],
+        // 快捷短语：必须是 [{code, phrase}] 数组；整文件写回容器根目录。
+        if let shortcuts = root["shortcuts"] as? [[String: Any]],
            shortcuts.allSatisfy({ $0["code"] is String && $0["phrase"] is String }),
-           let url = containerFile("shortcuts.json") {
-            var merged: [[String: Any]] = []
-            if let data = try? Data(contentsOf: url),
-               let existing = try? JSONDecoder().decode([ShortcutEntry].self, from: data) {
-                merged = existing.map { ["code": $0.code, "phrase": $0.phrase] }
-            }
-            for entry in shortcuts {
-                guard let code = entry["code"] as? String else { continue }
-                if let index = merged.firstIndex(where: { $0["code"] as? String == code }) {
-                    merged[index] = entry
-                } else {
-                    merged.append(entry)
-                }
-            }
-            if let out = try? JSONSerialization.data(
-                withJSONObject: merged, options: [.prettyPrinted, .sortedKeys]) {
-                try? out.write(to: url, options: [.atomic])
+           let url = containerFile("shortcuts.json"),
+           let out = try? JSONSerialization.data(
+               withJSONObject: shortcuts, options: [.prettyPrinted, .sortedKeys]) {
+            do {
+                try out.write(to: url, options: [.atomic])
                 restored.append("快捷短语")
+            } catch {
+                // 写失败：不计入 restored，下面统一报“没有可恢复的有效数据”
+                // 或只报成功恢复的那部分。
             }
         }
         if restored.isEmpty {
-            message = "备份里没有可恢复的有效数据（需要 user-learning.json 或 shortcuts.json）。"
+            message = "备份里没有可恢复的有效数据（需要 customPhrase 或 shortcuts）。"
         } else {
             message = "已恢复：\(restored.joined(separator: "、"))。键盘下次出现即生效。"
         }

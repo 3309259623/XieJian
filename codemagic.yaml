@@ -3,14 +3,23 @@
 # 手动触发，不配自动触发（不要加 triggering 段），避免误编。
 # 产物：未签名 IPA（ad-hoc 签名），通过 ESign 自签安装。
 #
-# 前置条件（仓库里要有）：
-# - XieJian.xcodeproj，含主 App target「XieJian」与键盘扩展 target「XieJianKeyboard」
+# Rime 构建管线（v0.3.0，Rime 引擎 + 雾凇拼音 rime-ice）：
+# - 主 App target「XieJian」与键盘扩展 target「XieJianKeyboard」
 #   （appex 名 XieJianKeyboard.appex），部署目标 iOS 16.0。
-# - Tools/build-dict.py 随仓库检出；词典原料（CC-CEDICT、wordfreq）在构建机上
-#   用 --download 现场拉取再编译（已验证：产物 dict.bin 与本地编的字节一致），
-#   产物 Keyboard/dict.bin 由 Xcode 工程拷进 XieJianKeyboard.appex。
-#   所以 Data/ 原料和 dict.bin 不用进仓库（见 .gitignore）。
-# - 主 App 与键盘扩展的 Info.plist 里 CFBundleDisplayName 都是「写简」。
+# - 以下两处由构建机现场生成，不进仓库（见 .gitignore）：
+#   - Vendor/librime-static.xcframework/：ghostflyby 预编译 librime 1.18.0
+#     静态库（含 iOS 真机 arm64 切片，已静态合并 librime-lua），
+#     Xcode 工程引用它静态链接进键盘扩展。
+#   - RimeData/：rime-ice 2026.06.30 词库源码 + 构建机上 rime_deployer
+#     预编译出的 build/（.table.bin/.prism.bin），Xcode 工程把它拷进
+#     XieJianKeyboard.appex；键盘首次启动时拷到 App Group 共享容器，
+#     靠 RimeData/rime-ice.version 判断共享容器里的拷贝是否过期。
+# - 词库部署前打两个补丁：rime_ice.schema.yaml 里取消注释 10 行模糊音
+#   derive（zcs 平翘舌、l/n、an/ang、en/eng、in/ing 五组），default.yaml
+#   里 page_size 5 改 10；部署后删原始 YAML 词典与用不上的方案文件。
+# - 旧的自研引擎与 Tools/build-dict.py 词典已废弃，不再构建、不再测试。
+# - 主 App 与键盘扩展的 Info.plist 里 CFBundleDisplayName 都是「写简」，
+#   CFBundleShortVersionString 都是 "0.3.0"。
 
 workflows:
   xiejian-unsigned-ipa:
@@ -23,17 +32,132 @@ workflows:
         XCODE_PROJECT: XieJian.xcodeproj
         XCODE_SCHEME: XieJian
     scripts:
-      - name: Build dictionary
+      - name: Fetch librime XCFramework
         script: |
           set -e
-          python3 Tools/build-dict.py --download --verify
-          ls -lh Keyboard/dict.bin Keyboard/dict-report.json
+          mkdir -p Vendor
+          curl -fL --retry 3 -o Vendor/librime-static.xcframework.zip "https://github.com/ghostflyby/librime-xcframework/releases/download/1.18.0-pack.0.0.0/librime-static.xcframework.zip"
+          ls -lh Vendor/librime-static.xcframework.zip
+          unzip -q Vendor/librime-static.xcframework.zip -d Vendor/
+          ls Vendor/
+          test -f Vendor/librime-static.xcframework/ios-arm64/librime.a
+          test -f Vendor/librime-static.xcframework/ios-arm64/Headers/rime_api.h
+          ls -lh Vendor/librime-static.xcframework/ios-arm64/
 
-      - name: Engine unit tests
+      - name: Fetch rime-ice and patch
         script: |
           set -e
-          cd Engine
-          swift test
+          mkdir -p RimeData-src RimeData
+          curl -fL --retry 3 -o full.zip "https://github.com/iDvel/rime-ice/releases/download/2026.06.30/full.zip"
+          ls -lh full.zip
+          unzip -q full.zip -d RimeData-src
+          ls RimeData-src/rime-ice/ | head -30
+          cp -R RimeData-src/rime-ice/. RimeData/
+          # 补丁用内联 python3 做，精确匹配行内容（不用 sed，免特殊字符出错）：
+          # a) rime_ice.schema.yaml 的 speller/algebra 段：取消注释 10 行模糊音 derive
+          #    （zcs 平翘舌、l/n、an/ang、en/eng、in/ing 五组），去掉行首的 "# "，保留行尾注释；
+          #    其余 derive 行（h/f、r/l、g/k、ian/iang、uan/uang、ai/an、ong/un 等）保持注释不动。
+          # b) default.yaml：page_size: 5 改成 page_size: 10。
+          # c) 写 RimeData/rime-ice.version，内容一行 2026.06.30。
+          python3 - <<'PYEOF'
+          import pathlib
+          import re
+          import sys
+
+          WANT = {
+              ("^([zcs])h", "$1"),
+              ("^([zcs])([^h])", "$1h$2"),
+              ("^l", "n"),
+              ("^n", "l"),
+              ("ang$", "an"),
+              ("an$", "ang"),
+              ("eng$", "en"),
+              ("en$", "eng"),
+              ("in$", "ing"),
+              ("ing$", "in"),
+          }
+
+          schema_path = pathlib.Path("RimeData/rime_ice.schema.yaml")
+          lines = schema_path.read_text(encoding="utf-8").splitlines(keepends=True)
+
+          in_algebra = False
+          algebra_indent = None
+          found = set()
+          changed = 0
+          for i, line in enumerate(lines):
+              stripped = line.strip()
+              indent = len(line) - len(line.lstrip())
+              if stripped == "algebra:":
+                  in_algebra = True
+                  algebra_indent = indent
+                  continue
+              if not in_algebra:
+                  continue
+              if stripped and indent <= algebra_indent and not stripped.startswith("-"):
+                  in_algebra = False
+                  continue
+              body = stripped
+              commented = body.startswith("#")
+              if commented:
+                  body = body[1:].lstrip()
+              m = re.match(r"- derive/([^/]*)/([^/]*)/", body)
+              if m and (m.group(1), m.group(2)) in WANT:
+                  found.add((m.group(1), m.group(2)))
+                  if commented:
+                      lines[i] = line.replace("# ", "", 1)
+                      changed += 1
+
+          if found != WANT:
+              print("fuzzy derive lines missing:", sorted(WANT - found), file=sys.stderr)
+              sys.exit(1)
+          print(f"uncommented {changed} fuzzy derive lines")
+          schema_path.write_text("".join(lines), encoding="utf-8")
+
+          default_path = pathlib.Path("RimeData/default.yaml")
+          text = default_path.read_text(encoding="utf-8")
+          if text.count("page_size: 5") != 1:
+              print("unexpected page_size: 5 count:", text.count("page_size: 5"), file=sys.stderr)
+              sys.exit(1)
+          default_path.write_text(text.replace("page_size: 5", "page_size: 10", 1), encoding="utf-8")
+          print("page_size: 5 -> 10")
+
+          pathlib.Path("RimeData/rime-ice.version").write_text("2026.06.30\n", encoding="utf-8")
+          print("wrote RimeData/rime-ice.version")
+          PYEOF
+          # grep 验证：10 行 derive 已取消注释（在、且无 "# derive/..." 残留）
+          for pat in 'derive/^([zcs])h/$1/' 'derive/^([zcs])([^h])/$1h$2/' 'derive/^l/n/' 'derive/^n/l/' 'derive/ang$/an/' 'derive/an$/ang/' 'derive/eng$/en/' 'derive/en$/eng/' 'derive/in$/ing/' 'derive/ing$/in/'; do
+            grep -qF -- "$pat" RimeData/rime_ice.schema.yaml || { echo "MISSING uncommented derive: $pat"; exit 1; }
+            if grep -qF -- "# $pat" RimeData/rime_ice.schema.yaml; then echo "STILL COMMENTED: $pat"; exit 1; fi
+          done
+          echo "fuzzy derive patch verified (10 lines)"
+          grep -q 'page_size: 10' RimeData/default.yaml
+          cat RimeData/rime-ice.version
+
+      - name: Deploy rime dictionaries
+        script: |
+          set -e
+          brew install librime
+          rime_deployer --version || true
+          which rime_deployer
+          # user_data_dir = shared_data_dir = RimeData；产物写进 RimeData/build/
+          time rime_deployer --build RimeData RimeData RimeData/build
+          test -f RimeData/build/rime_ice.table.bin
+          test -f RimeData/build/rime_ice.prism.bin
+          echo "=== table/prism count ==="
+          find RimeData/build -name '*.table.bin' -o -name '*.prism.bin' | wc -l
+          du -sh RimeData
+
+      - name: Trim RimeData
+        script: |
+          set -e
+          # 部署已完成：删原始 YAML 词典与用不上的方案/配置，build/ 已含编译产物。
+          # 保留：rime_ice.schema.yaml、rime_ice.dict.yaml、melt_eng.*、radical_pinyin.*、
+          # default.yaml、lua/、opencc/、build/、custom_phrase.txt、rime-ice.version。
+          rm -rf RimeData/cn_dicts RimeData/en_dicts
+          rm -f RimeData/double_pinyin*.schema.yaml RimeData/t9.schema.yaml RimeData/squirrel.yaml RimeData/weasel.yaml
+          echo "=== RimeData after trim ==="
+          ls -R RimeData
+          du -sh RimeData
 
       - name: Archive (unsigned)
         script: |
@@ -63,9 +187,22 @@ workflows:
           APPEX="$APP/PlugIns/XieJianKeyboard.appex"
           test "$(plutil -extract CFBundleDisplayName raw "$APP/Info.plist")" = "写简"
           test "$(plutil -extract CFBundleDisplayName raw "$APPEX/Info.plist")" = "写简"
-          test -f "$APPEX/dict.bin"
-          echo "display name OK, dict.bin present:"
-          ls -lh "$APPEX/dict.bin"
+          test "$(plutil -extract CFBundleShortVersionString raw "$APP/Info.plist")" = "0.3.0"
+          test "$(plutil -extract CFBundleShortVersionString raw "$APPEX/Info.plist")" = "0.3.0"
+          echo "display name + version OK"
+          ls "$APPEX"
+          test -f "$APPEX/RimeData/build/rime_ice.table.bin"
+          test -f "$APPEX/RimeData/rime_ice.schema.yaml"
+          echo "RimeData present in appex:"
+          du -sh "$APPEX/RimeData"
+          # 静态链接检查：librime 符号在、无动态 librime 依赖
+          nm -gU "$APPEX/XieJianKeyboard" | grep -q rime_get_api
+          if otool -L "$APPEX/XieJianKeyboard" | grep -qi rime; then
+            echo "ERROR: appex binary links librime dynamically"
+            otool -L "$APPEX/XieJianKeyboard"
+            exit 1
+          fi
+          echo "librime statically linked OK"
 
       - name: Package IPA
         script: |

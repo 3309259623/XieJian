@@ -14,8 +14,9 @@ struct ExperienceView: View {
     @State private var fullAccess = false
     @State private var userWordCount = 0
 
-    /// 词典词条数（构建报告：99,558 条）。
-    private static let dictionaryWordCountText = "9.9万词"
+    /// 词典词条数（雾凇拼音实数：8105 8,610 + base 542,853 + ext 339,327
+    /// + tencent 981,936 + others 883 = 1,873,609 条）。
+    private static let dictionaryWordCountText = "187.4万词"
 
     var body: some View {
         ScrollView {
@@ -49,9 +50,9 @@ struct ExperienceView: View {
                                     .font(.title2.weight(.bold))
                                     .foregroundColor(.white)
                                 badge("全拼")
-                                badge("v0.2.0")
+                                badge("v0.3.0")
                             }
-                            Text("从头写的拼音输入法 · 离线词典 · 液态玻璃")
+                            Text("雾凇拼音 · librime 引擎 · 离线词典 · 液态玻璃")
                                 .font(.subheadline)
                                 .foregroundColor(Color(white: 0.65))
                         }

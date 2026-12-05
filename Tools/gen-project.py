@@ -12,10 +12,10 @@
     #       XieJian.xcodeproj/xcshareddata/xcschemes/XieJian.xcscheme
 
 改动说明：
-- Engine 不以 Swift Package 形式挂进 Xcode 工程（XCLocalSwiftPackageReference
-  的 relativePath 语义在没有 Xcode 的情况下无法验证，写错会导致整工程打不开），
-  改为把 7 个 Engine .swift 文件直接编进主 App 与键盘扩展两个 target
-  （同一批文件，不是复制）。Package.swift 仍保留，供 `swift test` 用。
+- 旧自研引擎已废弃（0.3.0 起用 librime），Engine 文件保留在磁盘上但不再编进
+  任何 target。Package.swift 仍保留，供 `swift test` 用。
+- librime 静态 XCFramework 与 RimeData（预编译词典数据）由 Codemagic 构建机
+  现场生成，本地允许缺失（OPTIONAL_PATHS）；其余文件缺失仍报错退出。
 - 以后在 Xcode 里加文件，Xcode 会自己改 pbxproj；这个脚本只是首次脚手架，
   不必每次都跑。
 """
@@ -41,15 +41,14 @@ APP_SWIFT = [
     "App/Views/PrivacyView.swift",
     "App/Views/FAQView.swift",
 ]
-ENGINE_SWIFT = [
-    "Engine/Sources/XieJianEngine/Dictionary.swift",
-    "Engine/Sources/XieJianEngine/Fuzzy.swift",
-    "Engine/Sources/XieJianEngine/PinyinEngine.swift",
-    "Engine/Sources/XieJianEngine/Segmentation.swift",
-    "Engine/Sources/XieJianEngine/Settings.swift",
-    "Engine/Sources/XieJianEngine/Syllables.swift",
-    "Engine/Sources/XieJianEngine/UserLearning.swift",
+# 旧自研引擎已废弃（0.3.0 起用 librime），Engine 文件保留在磁盘上但不再编进任何 target。
+RIME_FILES = [
+    "Keyboard/Rime/RimeBridge.c",
+    "Keyboard/Rime/RimeBridge.h",
+    "Keyboard/Rime/RimeEngine.swift",
 ]
+# 由 Codemagic 构建机现场生成，本地允许缺失，不进 check_exists 的必查清单。
+OPTIONAL_PATHS = {"Vendor/librime-static.xcframework", "RimeData"}
 KEYBOARD_SWIFT = [
     "Keyboard/KeyboardViewController.swift",
     "Keyboard/Views/CandidateBarView.swift",
@@ -65,7 +64,6 @@ APP_FILES = [  # 非源码文件（进工程导航，不进编译）
 KEYBOARD_FILES = [
     "Keyboard/Info.plist",
     "Keyboard/Keyboard.entitlements",
-    "Keyboard/dict.bin",
 ]
 TOP_FILES = ["README.md", "CHECKLIST.md", "codemagic.yaml"]
 
@@ -134,6 +132,14 @@ def add(obj):
 def file_type(path):
     if path.endswith(".swift"):
         return "sourcecode.swift"
+    if path.endswith(".c"):
+        return "sourcecode.c"
+    if path.endswith(".h"):
+        return "sourcecode.c.h"
+    if path.endswith(".xcframework"):
+        return "wrapper.xcframework"
+    if path == "RimeData":
+        return "folder"
     if path.endswith(".plist"):
         return "text.plist.xml"
     if path.endswith(".entitlements"):
@@ -211,7 +217,7 @@ def config_list(key, name, configs):
 # ---------------------------------------------------------------- 生成
 def main():
     all_files = (
-        APP_SWIFT + ENGINE_SWIFT + KEYBOARD_SWIFT
+        APP_SWIFT + KEYBOARD_SWIFT + RIME_FILES
         + APP_FILES + KEYBOARD_FILES + TOP_FILES
     )
     check_exists(all_files)
@@ -219,6 +225,9 @@ def main():
     global fileref_ids
     fileref_ids = {}
     for p in all_files:
+        fileref_ids[p] = fileref(p).id
+    # 构建机现场生成的文件：本地不存在也不报错，仍需建文件引用。
+    for p in sorted(OPTIONAL_PATHS):
         fileref_ids[p] = fileref(p).id
 
     # 产物文件引用
@@ -234,10 +243,19 @@ def main():
             out.append(add(bf))
         return out
 
-    app_sources = buildfiles_for(APP_SWIFT + ENGINE_SWIFT, "app")
-    ext_sources = buildfiles_for(KEYBOARD_SWIFT + ENGINE_SWIFT, "ext")
+    app_sources = buildfiles_for(APP_SWIFT, "app")
+    # RimeBridge.h 是桥接头，只进文件引用和分组，不进 Sources 编译。
+    ext_sources = buildfiles_for(
+        KEYBOARD_SWIFT + ["Keyboard/Rime/RimeBridge.c", "Keyboard/Rime/RimeEngine.swift"], "ext")
     app_resources = buildfiles_for(["App/Assets.xcassets"], "app")
-    ext_resources = buildfiles_for(["Keyboard/dict.bin"], "ext")
+    # librime 静态库进 ext 的 Frameworks phase；RimeData 进 ext 的 Resources phase。
+    xcframework_bf = Obj("build:ext:librime", "librime-static.xcframework", "PBXBuildFile")
+    xcframework_bf.f("fileRef", f"{fileref_ids['Vendor/librime-static.xcframework']} /* librime-static.xcframework */")
+    add(xcframework_bf)
+    rimedata_bf = Obj("build:ext:rimedata", "RimeData", "PBXBuildFile")
+    rimedata_bf.f("fileRef", f"{fileref_ids['RimeData']} /* RimeData */")
+    add(rimedata_bf)
+    ext_resources = [rimedata_bf]
     # 嵌 appex 的 BuildFile（带标准属性）
     embed_bf = Obj("build:embed:appex", "XieJianKeyboard.appex", "PBXBuildFile")
     embed_bf.f("fileRef", f"{ext_product.id} /* XieJianKeyboard.appex */")
@@ -253,7 +271,7 @@ def main():
         extra=[("dstPath", '""'), ("dstSubfolderSpec", "13"), ("name", '"Embed App Extensions"')],
     )
     ext_sources_phase = phase("ext:sources", "Sources", "PBXSourcesBuildPhase", ext_sources)
-    ext_frameworks_phase = phase("ext:frameworks", "Frameworks", "PBXFrameworksBuildPhase", [])
+    ext_frameworks_phase = phase("ext:frameworks", "Frameworks", "PBXFrameworksBuildPhase", [xcframework_bf])
     ext_resources_phase = phase("ext:resources", "Resources", "PBXResourcesBuildPhase", ext_resources)
 
     # ---- 配置
@@ -290,7 +308,7 @@ def main():
     def target_configs(key, name, extra_debug, extra_release):
         base = [
             ("IPHONEOS_DEPLOYMENT_TARGET", "16.0"),
-            ("MARKETING_VERSION", "0.1.0"),
+            ("MARKETING_VERSION", "0.3.0"),
             ("CURRENT_PROJECT_VERSION", "1"),
             ("SWIFT_VERSION", "5.0"),
             ("TARGETED_DEVICE_FAMILY", "1,2"),
@@ -330,6 +348,10 @@ def main():
         ("LD_RUNPATH_SEARCH_PATHS", ["$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks"]),
         ("PRODUCT_BUNDLE_IDENTIFIER", "dev.xiejian.app.XieJian.Keyboard"),
         ("PRODUCT_NAME", "$(TARGET_NAME)"),
+        ("FRAMEWORK_SEARCH_PATHS", ["$(inherited)", "$(PROJECT_DIR)/Vendor"]),
+        ("HEADER_SEARCH_PATHS", ["$(inherited)", "$(PROJECT_DIR)/Vendor/librime-static.xcframework/ios-arm64/Headers"]),
+        ("OTHER_LDFLAGS", ["$(inherited)", "-lc++"]),
+        ("SWIFT_OBJC_BRIDGING_HEADER", "Keyboard/Rime/RimeBridge.h"),
     ], [
         ("APPLICATION_EXTENSION_API_ONLY", "YES"),
         ("CODE_SIGN_ENTITLEMENTS", "Keyboard/Keyboard.entitlements"),
@@ -339,6 +361,10 @@ def main():
         ("LD_RUNPATH_SEARCH_PATHS", ["$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks"]),
         ("PRODUCT_BUNDLE_IDENTIFIER", "dev.xiejian.app.XieJian.Keyboard"),
         ("PRODUCT_NAME", "$(TARGET_NAME)"),
+        ("FRAMEWORK_SEARCH_PATHS", ["$(inherited)", "$(PROJECT_DIR)/Vendor"]),
+        ("HEADER_SEARCH_PATHS", ["$(inherited)", "$(PROJECT_DIR)/Vendor/librime-static.xcframework/ios-arm64/Headers"]),
+        ("OTHER_LDFLAGS", ["$(inherited)", "-lc++"]),
+        ("SWIFT_OBJC_BRIDGING_HEADER", "Keyboard/Rime/RimeBridge.h"),
     ])
 
     # ---- Target（先建占位，后填依赖）
@@ -407,16 +433,19 @@ def main():
         "Keyboard/Views/CandidateBarView.swift", "Keyboard/Views/KeyButton.swift",
         "Keyboard/Views/KeyboardView.swift", "Keyboard/Views/SymbolsView.swift",
     ]), path="Views")
+    kb_rime = group("kb:Rime", "Rime", refs(RIME_FILES), path="Rime")
     kb_group = group("kb", "Keyboard", [
-        objects[fileref_ids["Keyboard/KeyboardViewController.swift"]], kb_views,
+        objects[fileref_ids["Keyboard/KeyboardViewController.swift"]], kb_views, kb_rime,
         objects[fileref_ids["Keyboard/Info.plist"]],
         objects[fileref_ids["Keyboard/Keyboard.entitlements"]],
-        objects[fileref_ids["Keyboard/dict.bin"]],
     ], path="Keyboard")
-    engine_group = group("engine", "Engine", refs(ENGINE_SWIFT), path="Engine/Sources/XieJianEngine")
+    vendor_group = group("vendor", "Vendor", [
+        objects[fileref_ids["Vendor/librime-static.xcframework"]],
+    ], path="Vendor")
     products_group = group("products", "Products", [app_product, ext_product])
     main_group = group("main", "XieJian", [
-        app_group, kb_group, engine_group, products_group,
+        app_group, kb_group, vendor_group, products_group,
+        objects[fileref_ids["RimeData"]],
         objects[fileref_ids["README.md"]],
         objects[fileref_ids["codemagic.yaml"]],
     ])

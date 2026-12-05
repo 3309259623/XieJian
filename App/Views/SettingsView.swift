@@ -194,15 +194,17 @@ struct SettingsView: View {
                            subtitle: "记住你常选的词，往前排") {
                     Toggle("", isOn: $settings.learnEnabled)
                 }
-                Button("清除学习数据", role: .destructive) {
+                Button("清除自造词", role: .destructive) {
                     showClearConfirm = true
                 }
-                .disabled(!learningFileExists())
+                .disabled(CustomPhraseFile.userLines().isEmpty)
                 if let clearMessage {
                     Text(clearMessage)
                         .font(.footnote)
                         .foregroundColor(Theme.secondary)
                 }
+            } footer: {
+                Text("只清除你在词库数据里加的自造词；打字时 Rime 自动记住的选词存在键盘自己的用户词库里，不在这里清除。")
             }
 
             // MARK: - 主题
@@ -225,14 +227,14 @@ struct SettingsView: View {
             fullAccess = status.fullAccess
         }
         .confirmationDialog(
-            "清除学习数据？",
+            "清除自造词？",
             isPresented: $showClearConfirm,
             titleVisibility: .visible
         ) {
-            Button("清除", role: .destructive) { clearLearningData() }
+            Button("清除", role: .destructive) { clearUserWords() }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("将删除共享容器里的 user-learning.json，包括你选词学到的词和自造词。键盘下次出现即生效。")
+            Text("将删除 custom_phrase.txt 里「# 写简用户词」标记之后你加的自造词，标记之前的雾凇自带短语不动。打字时 Rime 自动记住的选词存在键盘自己的用户词库里，不在这里清除。键盘下次出现即生效。")
         }
     }
 
@@ -269,29 +271,19 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - 自学习数据
+    // MARK: - 自造词
 
-    private func learningFileURL() -> URL? {
-        FileManager.xieJianSharedContainer?
-            .appendingPathComponent("user-learning.json")
-    }
-
-    private func learningFileExists() -> Bool {
-        guard let url = learningFileURL() else { return false }
-        return FileManager.default.fileExists(atPath: url.path)
-    }
-
-    /// 清掉共享容器里的 user-learning.json；键盘下次出现即生效。
-    private func clearLearningData() {
-        guard let url = learningFileURL() else {
+    /// 清掉 custom_phrase.txt 里「# 写简用户词」标记之后的用户词行；
+    /// 标记之前的雾凇自带短语不动。键盘下次出现即生效。
+    private func clearUserWords() {
+        guard CustomPhraseFile.fileURL() != nil else {
             clearMessage = "拿不到共享容器（App Group 不可用），没有可清除的数据。"
             return
         }
-        do {
-            try FileManager.default.removeItem(at: url)
-            clearMessage = "已清除学习数据，键盘下次出现即生效。"
-        } catch {
-            clearMessage = "清除失败：\(error.localizedDescription)"
+        if CustomPhraseFile.writeUserLines([]) {
+            clearMessage = "已清除自造词，键盘下次出现即生效。"
+        } else {
+            clearMessage = "清除失败：写不进 custom_phrase.txt。"
         }
     }
 }
