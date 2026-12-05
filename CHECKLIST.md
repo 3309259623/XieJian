@@ -151,6 +151,12 @@ engine.candidates(for: "").isEmpty)` 等 4 处——`await` 不能出现在 auto
 直接 trap。已把 `Dictionary.swift` 里 7 处 `load` 全改成
 `loadUnaligned`；格式文档里补了读取端注意事项。词典文件本身没问题
 （Python 按同一偏移读出 `xi'an` → 西安、锡安，与预期一致）。
+14. **测试对 `Fuzzy.counterpart` 的预期与模块设计不一致**（2026-12-06
+Codemagic 构建 #3，16 个测试 15 个过，唯一失败 `testFuzzyCounterpart`）：
+测试断言 `counterpart(of: "ng", for: .nL)` 为 nil，理由是 "lg" 不是合法
+音节；但 `Fuzzy.swift` 的设计是 counterpart 只做字面对换（返回 "lg"），
+由 `variants` 按音节表过滤非法变体。已按设计改测试：断言 counterpart
+返回 "lg"，并断言 `variants(of: "ng", ...)` 里不含 "lg"。实现没动。
 
 ## 4. 已验证的事
 

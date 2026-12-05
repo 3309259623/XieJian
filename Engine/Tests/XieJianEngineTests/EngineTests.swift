@@ -134,7 +134,10 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(Fuzzy.counterpart(of: "deng", for: .engEn), "den")
         XCTAssertEqual(Fuzzy.counterpart(of: "lin", for: .ingIn), "ling")
         XCTAssertNil(Fuzzy.counterpart(of: "wo", for: .zhZ)) // 无 zh/z 声母
-        XCTAssertNil(Fuzzy.counterpart(of: "ng", for: .nL)) // "lg" 不是合法音节
+        // "ng" 对换出 "lg"，但 "lg" 不是合法音节：counterpart 只做字面对换
+        // （返回 "lg"），真正丢弃非法变体的是 variants（按音节表过滤）。
+        XCTAssertEqual(Fuzzy.counterpart(of: "ng", for: .nL), "lg")
+        XCTAssertFalse(Fuzzy.variants(of: "ng", enabledGroups: [.nL], syllableID: syllableID).contains("lg"))
     }
 
     // MARK: - 自学习
