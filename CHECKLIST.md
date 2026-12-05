@@ -143,6 +143,14 @@ wordfreq 再编，已验证产物与本地编的字节一致；`Data/` 原料与
 engine.candidates(for: "").isEmpty)` 等 4 处——`await` 不能出现在 autoclosure
 参数里。已把 `await` 全部提到断言外面（先 `let x = await ...` 再断言 `x`）。
 同文件其他断言本来就是先取值再断言，不受影响。
+13. **词典读取用 `load(as:)` 在未对齐地址上崩溃**（2026-12-06 Codemagic
+构建 #2，`Engine unit tests`，`testApostropheSeparator` 首个用例触发
+`Fatal error: load from misaligned raw pointer`）：音节表变长，序列索引
+起始偏移实测是 1801（1 mod 4），词条区、偏移表也都是 1 mod 4，所以
+序列记录里的 u16/u32、词条里的 f32 全部未对齐，ARM64 上 `load(as:)`
+直接 trap。已把 `Dictionary.swift` 里 7 处 `load` 全改成
+`loadUnaligned`；格式文档里补了读取端注意事项。词典文件本身没问题
+（Python 按同一偏移读出 `xi'an` → 西安、锡安，与预期一致）。
 
 ## 4. 已验证的事
 

@@ -67,7 +67,7 @@ struct Dictionary {
             throw EngineError.dictionaryCorrupt("magic 不匹配")
         }
         func u32(_ offset: Int) -> UInt32 {
-            data.withUnsafeBytes { $0.load(fromByteOffset: offset, as: UInt32.self) }
+            data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self) }
         }
         let version = u32(8)
         guard version == 1 else {
@@ -125,11 +125,11 @@ struct Dictionary {
         var ids: [Int] = []
         ids.reserveCapacity(len)
         for k in 0..<len {
-            let id = data.withUnsafeBytes { $0.load(fromByteOffset: base + 2 + 2 * k, as: UInt16.self) }
+            let id = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: base + 2 + 2 * k, as: UInt16.self) }
             ids.append(Int(id))
         }
-        let wordOffset = Int(data.withUnsafeBytes { $0.load(fromByteOffset: base + 18, as: UInt32.self) })
-        let wordCount = Int(data.withUnsafeBytes { $0.load(fromByteOffset: base + 22, as: UInt16.self) })
+        let wordOffset = Int(data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: base + 18, as: UInt32.self) })
+        let wordCount = Int(data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: base + 22, as: UInt16.self) })
         return (len, ids, wordOffset, wordCount)
     }
 
@@ -142,7 +142,7 @@ struct Dictionary {
             return len < target.count ? -1 : 1
         }
         for k in 0..<len {
-            let id = Int(data.withUnsafeBytes { $0.load(fromByteOffset: base + 2 + 2 * k, as: UInt16.self) })
+            let id = Int(data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: base + 2 + 2 * k, as: UInt16.self) })
             if id != target[k] {
                 return id < target[k] ? -1 : 1
             }
@@ -187,7 +187,7 @@ struct Dictionary {
         result.reserveCapacity(count)
         for k in 0..<count {
             let rel = Int(data.withUnsafeBytes {
-                $0.load(fromByteOffset: wordOffsetsOffset + (offset + k) * 4, as: UInt32.self)
+                $0.loadUnaligned(fromByteOffset: wordOffsetsOffset + (offset + k) * 4, as: UInt32.self)
             })
             let p = wordDataOffset + rel
             guard p + 4 <= data.count else { continue }
@@ -195,7 +195,7 @@ struct Dictionary {
             guard p + 4 + textLen + 4 <= data.count else { continue }
             let text = String(decoding: data[(p + 4)..<(p + 4 + textLen)], as: UTF8.self)
             let logFreq = data.withUnsafeBytes {
-                $0.load(fromByteOffset: p + 4 + textLen, as: Float.self)
+                $0.loadUnaligned(fromByteOffset: p + 4 + textLen, as: Float.self)
             }
             result.append(WordEntry(text: text, logFreq: logFreq))
         }
