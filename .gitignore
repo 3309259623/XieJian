@@ -1,0 +1,5 @@
+# 词典原料与编译产物：构建机上 --download 现场拉取、现场编译，不进仓库
+Data/*.gz
+Data/wordfreq_zh.txt
+Keyboard/dict.bin
+__pycache__/

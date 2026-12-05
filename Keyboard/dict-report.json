@@ -1,0 +1,16 @@
+{
+  "format_version": 1,
+  "syllable_count": 416,
+  "sequence_count": 64970,
+  "word_count": 99558,
+  "file_size": 3622669,
+  "file_size_mb": 3.45,
+  "cedict_stats": {
+    "total": 125527,
+    "kept": 124229,
+    "drop_non_cjk": 738,
+    "drop_too_long": 245,
+    "drop_syl_mismatch": 26,
+    "drop_bad_syllable": 289
+  }
+}
