@@ -203,7 +203,7 @@ enum FuzzyGroup: String, CaseIterable {
 }
 
 /// 快捷短语条目，对应共享容器根目录 shortcuts.json 的 [{"code", "phrase"}]。
-struct ShortcutEntry: Decodable, Identifiable {
+struct ShortcutEntry: Codable, Identifiable {
     var code: String
     var phrase: String
 
