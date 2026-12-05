@@ -412,7 +412,7 @@ def main():
         objects[fileref_ids["Keyboard/Keyboard.entitlements"]],
         objects[fileref_ids["Keyboard/dict.bin"]],
     ], path="Keyboard")
-    engine_group = group("engine", "Engine", refs(ENGINE_SWIFT), path="Engine")
+    engine_group = group("engine", "Engine", refs(ENGINE_SWIFT), path="Engine/Sources/XieJianEngine")
     products_group = group("products", "Products", [app_product, ext_product])
     main_group = group("main", "XieJian", [
         app_group, kb_group, engine_group, products_group,

@@ -431,7 +431,7 @@
 				C22D8EFB532D89E31D8CD8F5 /* UserLearning.swift */,
 			)
 			;
-			path = Engine;
+			path = Engine/Sources/XieJianEngine;
 			sourceTree = "<group>";
 		};
 		82CF2A43A7100F086D7FCFDD /* App */ = {

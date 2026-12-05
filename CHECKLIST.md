@@ -165,6 +165,15 @@ Codemagic 构建 #3，16 个测试 15 个过，唯一失败 `testFuzzyCounterpar
 `fileref`/`group` 两处直接把 `"<group>"` 当裸值塞进去了，38 处全错。
 已修脚本并重新生成 pbxproj（diff 只有这 38 行加引号），再用手写解析器
 全量校验：零非法字符、2339 个 token 全部消费、rootObject 有效。
+16. **引擎组路径写错，Xcode 找不到 7 个引擎源文件**（2026-12-06 Codemagic
+构建 #5，`Archive`：`Build input files cannot be found:
+'.../Engine/Dictionary.swift' ...`，只报了键盘目标，主 App 目标同样
+会错）：生成脚本里引擎组 path 写的是 `"Engine"`，文件实际在
+`Engine/Sources/XieJianEngine/`。已改成
+`path="Engine/Sources/XieJianEngine"` 并重新生成；这次补了路径校验——
+按 group path + fileRef path 逐个解析 31 个文件引用，29 个源码文件全在，
+只剩 `XieJian.app` / `XieJianKeyboard.appex` 两个产物（构建前不存在，
+正常）。
 
 ## 4. 已验证的事
 
