@@ -187,6 +187,14 @@ is a get-only property`）：`UIInputViewController` 的这个属性是只读的
 只能重写 getter。已把 `viewDidLoad` 里的赋值改成类级别
 `override var needsInputModeSwitchKey: Bool { false }`（自带 🌐 键的
 意图不变）。
+19. **`FuzzyGroup` 在主 App 目标里定义了两次**（2026-12-06 Codemagic
+构建 #8，`Archive`：`'FuzzyGroup' is ambiguous for type lookup`）：
+引擎 `Settings.swift` 里已有 `public enum FuzzyGroup`（9 组，hF/rL
+也在内，`Fuzzy.swift` 有对应变体），主 App 的 `SettingsStore.swift`
+又定义了一个同名枚举（只多了 `label` / `Identifiable`）；引擎文件
+直接编进主 App target 后两者冲突。已删掉主 App 的重复定义，改成对
+引擎枚举的 extension（只补 `label` + `Identifiable`）；全项目扫过，
+两个 target 里这是唯一重复的顶层类型名（键盘 target 无重复）。
 
 ## 4. 已验证的事
 

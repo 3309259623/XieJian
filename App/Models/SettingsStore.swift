@@ -105,11 +105,11 @@ final class SettingsStore: ObservableObject {
     }
 }
 
-/// 模糊音分组。rawValue 即存进 UserDefaults 的字符串，与键盘扩展共用。
-enum FuzzyGroup: String, CaseIterable, Identifiable {
-    case zhZ, chC, shS, nL, angAn, engEn, ingIn
-    case hF, rL
-
+/// 引擎 FuzzyGroup 的界面扩展：rawValue 即存进 UserDefaults 的字符串，与键盘扩展共用。
+/// 注意：FuzzyGroup 本体在引擎里（Engine/Sources/XieJianEngine/Settings.swift），
+/// 这里只补主 App 界面要用的 label / Identifiable，别再单独定义一个同名枚举
+/// （编译会报 ambiguous for type lookup，见 §3-19）。
+extension FuzzyGroup: Identifiable {
     var id: String { rawValue }
 
     /// 展示用中文标签。
@@ -124,14 +124,6 @@ enum FuzzyGroup: String, CaseIterable, Identifiable {
         case .ingIn: return "ing / in"
         case .hF: return "h / f"
         case .rL: return "r / l"
-        }
-    }
-
-    /// 默认开的组；h/f、r/l 地区性强，默认关。
-    var defaultEnabled: Bool {
-        switch self {
-        case .hF, .rL: return false
-        default: return true
         }
     }
 }
