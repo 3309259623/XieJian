@@ -325,6 +325,7 @@
 			isa = PBXGroup;
 			children = (
 				D41E403BFACDDDE75B7503FC /* ContentView.swift */,
+				D6836A49B8E1CC23D4282802 /* ExperienceView.swift */,
 				67BC415D37E695C6A1F2976C /* SetupWizardView.swift */,
 				DC6D78D433244F78466AB265 /* SettingsView.swift */,
 				40AAF921E9E7A6C824D95E4F /* VoiceSettingsView.swift */,
