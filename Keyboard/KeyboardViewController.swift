@@ -425,7 +425,7 @@ final class KeyboardViewController: UIInputViewController {
         _ = commitFirstCandidate()
         if autoCloseBracketsEnabled, let closer = Self.bracketPairs[text] {
             textDocumentProxy.insertText(text + closer)
-            textDocumentProxy.adjustTextPosition(byOffset: -1)
+            textDocumentProxy.adjustTextPosition(byCharacterOffset: -1)
         } else {
             textDocumentProxy.insertText(text)
         }
@@ -801,7 +801,7 @@ extension KeyboardViewController: KeyboardViewDelegate {
             engine.setCaretPos(max(0, min(engine.caretPos + delta, engine.inputText.count)))
             refreshCandidates() // 更新 marked text 里的光标位置
         } else {
-            textDocumentProxy.adjustTextPosition(byOffset: delta)
+            textDocumentProxy.adjustTextPosition(byCharacterOffset: delta)
         }
     }
 

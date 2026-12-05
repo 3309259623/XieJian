@@ -133,7 +133,7 @@ def file_type(path):
     if path.endswith(".swift"):
         return "sourcecode.swift"
     if path.endswith(".c"):
-        return "sourcecode.c"
+        return "sourcecode.c.c"
     if path.endswith(".h"):
         return "sourcecode.c.h"
     if path.endswith(".xcframework"):

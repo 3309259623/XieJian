@@ -195,7 +195,7 @@
 		};
 		75F0A166755D9A58B2B9C23D /* RimeBridge.c */ = {
 			isa = PBXFileReference;
-			lastKnownFileType = sourcecode.c;
+			lastKnownFileType = sourcecode.c.c;
 			path = RimeBridge.c;
 			sourceTree = "<group>";
 		};
