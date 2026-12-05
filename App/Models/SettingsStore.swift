@@ -157,10 +157,13 @@ final class SettingsStore: ObservableObject {
         self.maxCandidates = defaults.object(forKey: Key.maxCandidates) as? Int ?? 50
         self.candidateBarCount = defaults.object(forKey: Key.candidateBarCount) as? Int ?? 8
         self.keySoundEnabled = defaults.object(forKey: Key.keySoundEnabled) as? Bool ?? false
-        self.hapticsEnabled = defaults.object(forKey: Key.hapticsEnabled) as? Bool ?? true
+        // 旧震动开关先读进局部变量：init 里不能在给 self.hapticStyle 赋值时
+        // 再读 self.hapticsEnabled（此时 self 还没初始化完）。
+        let legacyHaptics = defaults.object(forKey: Key.hapticsEnabled) as? Bool ?? true
+        self.hapticsEnabled = legacyHaptics
         // 震动样式：新键优先；没有新键时按旧开关迁移（关 → "off"，开 → "light"）。
         self.hapticStyle = defaults.object(forKey: Key.hapticStyle) as? String
-            ?? (self.hapticsEnabled ? "light" : "off")
+            ?? (legacyHaptics ? "light" : "off")
         self.hapticIntensity = defaults.object(forKey: Key.hapticIntensity) as? Double ?? 0.65
         self.learnEnabled = defaults.object(forKey: Key.learnEnabled) as? Bool ?? true
         self.candidateFontSize = defaults.object(forKey: Key.candidateFontSize) as? String ?? "standard"
