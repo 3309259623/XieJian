@@ -51,8 +51,8 @@ workflows:
           curl -fL --retry 3 -o full.zip "https://github.com/iDvel/rime-ice/releases/download/2026.06.30/full.zip"
           ls -lh full.zip
           unzip -q full.zip -d RimeData-src
-          ls RimeData-src/rime-ice/ | head -30
-          cp -R RimeData-src/rime-ice/. RimeData/
+          ls RimeData-src/ | head -30
+          cp -R RimeData-src/. RimeData/
           # 补丁用内联 python3 做，精确匹配行内容（不用 sed，免特殊字符出错）：
           # a) rime_ice.schema.yaml 的 speller/algebra 段：取消注释 10 行模糊音 derive
           #    （zcs 平翘舌、l/n、an/ang、en/eng、in/ing 五组），去掉行首的 "# "，保留行尾注释；
