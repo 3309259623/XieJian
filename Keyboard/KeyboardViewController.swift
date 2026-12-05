@@ -60,12 +60,13 @@ final class KeyboardViewController: UIInputViewController {
 
     private var toastLabel: UILabel?
 
+    // 我们自己提供 🌐 切换键，不需要系统再补一个（只读属性，只能重写 getter，不能赋值）。
+    override var needsInputModeSwitchKey: Bool { false }
+
     // MARK: - 生命周期
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        // 我们自己提供 🌐 切换键，不需要系统再补一个。
-        needsInputModeSwitchKey = false
         impactGenerator.prepare()
 
         let settings = loadSettings()

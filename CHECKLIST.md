@@ -54,7 +54,7 @@ wordfreq 再编，已验证产物与本地编的字节一致；`Data/` 原料与
 
 | 文件 | 行数 | 作用 | 关键 API（iOS 版本） |
 |---|---|---|---|
-| `Keyboard/KeyboardViewController.swift` | 691 | 扩展入口（`UIInputViewController` 子类）：引擎初始化（`dict.bin` + App Group 用户数据目录，拿不到传 `nil`）、每次出现重读设置、buffer 与候选管理、空格/退格长按/回车/⇧/123/表情/🌐/🎙、按键音+震动、心跳 `heartbeat.json`、展开候选列表（`UITableView`）、`didReceiveMemoryWarning` 清候选缓存、引擎失败降级为纯字母直输 | `UIInputViewController`（iOS 8+）、`hasFullAccess`（iOS 8+）、`advanceToNextInputMode()`（iOS 8+）、`needsInputModeSwitchKey = false`（自带 🌐 键时按文档应设 false）、`AudioServicesPlaySystemSound(1104)`（AudioToolbox）、`UIImpactFeedbackGenerator`（iOS 10+）、`Timer` + `RunLoop.main` `.common` modes（退格长按，见 §3）、`textDocumentProxy.documentContextBeforeInput` |
+| `Keyboard/KeyboardViewController.swift` | 691 | 扩展入口（`UIInputViewController` 子类）：引擎初始化（`dict.bin` + App Group 用户数据目录，拿不到传 `nil`）、每次出现重读设置、buffer 与候选管理、空格/退格长按/回车/⇧/123/表情/🌐/🎙、按键音+震动、心跳 `heartbeat.json`、展开候选列表（`UITableView`）、`didReceiveMemoryWarning` 清候选缓存、引擎失败降级为纯字母直输 | `UIInputViewController`（iOS 8+）、`hasFullAccess`（iOS 8+）、`advanceToNextInputMode()`（iOS 8+）、`needsInputModeSwitchKey` 重写为 false（自带 🌐 键，见 §3-18）、`AudioServicesPlaySystemSound(1104)`（AudioToolbox）、`UIImpactFeedbackGenerator`（iOS 10+）、`Timer` + `RunLoop.main` `.common` modes（退格长按，见 §3）、`textDocumentProxy.documentContextBeforeInput` |
 | `Keyboard/Views/KeyboardView.swift` | 480 | 键盘本体：候选栏（40pt）+ 3 行字母 + 底行（123/😀/空格带右下角小“拼”字/⏎）+ 底部窄条（🌐 左、🎙 右）；⇧ 三态循环、发送键文案按 `returnKeyType` 自适应、20 个表情悬浮面板、`showSymbols` 切换字母/符号页 | `UIStackView`、手势/触摸事件（`.touchDown` / `.touchUpInside` / `.touchUpOutside` / `.touchCancel` / `.touchDragExit`） |
 | `Keyboard/Views/KeyButton.swift` | 234 | 按键 + `KeyboardTheme`（深色/浅色全部色值按给定值写死，圆角 6pt）；按下变亮 + 上方放大预览由 `isHighlighted` 驱动 | `UIButton`、`CALayer.cornerRadius`（`clipsToBounds=false` 让预览溢出，圆角靠 layer 自身背景裁剪） |
 | `Keyboard/Views/CandidateBarView.swift` | 183 | 候选栏：左侧音节切分小字（首选候选的 `syllables`，最宽 130pt）、其后 N 个候选词（个数由控制器按 `candidateBarCount` 传，默认 8）、右侧 ∨/∧ 展开按钮；降级提示态 | `UIButton.contentEdgeInsets`（iOS 15 起废弃但仍可用，报 deprecation 警告，不影响编译） |
@@ -181,6 +181,12 @@ Xcode 工程里根本没有一个叫 XieJianEngine 的模块，`import` 无从�
 已删掉 `KeyboardViewController.swift` 第 15 行的 import（同 target 内
 引擎类型直接可见；全项目扫过，只有这一个文件在测试之外 import 了它，
 测试文件的 `@testable import` 不动，那是 SwiftPM 测试 target 需要的）。
+18. **`needsInputModeSwitchKey = false` 赋值编译不过**（2026-12-06 Codemagic
+构建 #7，`Archive`：`cannot assign to property: 'needsInputModeSwitchKey'
+is a get-only property`）：`UIInputViewController` 的这个属性是只读的，
+只能重写 getter。已把 `viewDidLoad` 里的赋值改成类级别
+`override var needsInputModeSwitchKey: Bool { false }`（自带 🌐 键的
+意图不变）。
 
 ## 4. 已验证的事
 
