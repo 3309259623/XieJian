@@ -159,7 +159,7 @@ def fileref(path, explicit=None, built=False):
         o = Obj(f"file:{path}", name, "PBXFileReference")
         o.f("lastKnownFileType", q(file_type(path)))
         o.f("path", q(name))
-        o.f("sourceTree", "<group>")
+        o.f("sourceTree", q("<group>"))
     return add(o)
 
 
@@ -168,7 +168,7 @@ def group(key, name, children, path=None):
     o.f("children", lst([f"{c.id} /* {c.comment} */" for c in children], 3))
     if path is not None:
         o.f("path", q(path))
-    o.f("sourceTree", "<group>")
+    o.f("sourceTree", q("<group>"))
     return add(o)
 
 

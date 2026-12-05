@@ -164,31 +164,31 @@
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = Dictionary.swift;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		25E07DA4A8716ABB8BB6ED96 /* Info.plist */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = text.plist.xml;
 			path = Info.plist;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		35BB430B3CD2183B67545A33 /* FAQView.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = FAQView.swift;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		40AAF921E9E7A6C824D95E4F /* VoiceSettingsView.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = VoiceSettingsView.swift;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		50753273D73524151D49D7F6 /* Syllables.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = Syllables.swift;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		518FA5C12B4FB0567FD541E1 /* XieJianKeyboard.appex */ = {
 			isa = PBXFileReference;
@@ -201,67 +201,67 @@
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = CandidateBarView.swift;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		5C0CB952D31575BB96D9F06C /* UserWordsView.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = UserWordsView.swift;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		5E389DD53DECE08FA9D8E05A /* Info.plist */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = text.plist.xml;
 			path = Info.plist;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		67BC415D37E695C6A1F2976C /* SetupWizardView.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = SetupWizardView.swift;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		6F535072BB7DA69CAA85DAFD /* Settings.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = Settings.swift;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		73E8268EE13AFA71AD55A7E7 /* PinyinEngine.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = PinyinEngine.swift;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		74E2C266DF5185EAAEC14984 /* KeyboardViewController.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = KeyboardViewController.swift;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		98DA7A26D7FF423D2EFB4BFC /* dict.bin */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = file;
 			path = dict.bin;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		9A97F3AF7885A425F5760DA4 /* CHECKLIST.md */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = text;
 			path = CHECKLIST.md;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		9C9FDD195587C96041F29C64 /* KeyboardView.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = KeyboardView.swift;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		A0A5B4999829F17264889B28 /* codemagic.yaml */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = text;
 			path = codemagic.yaml;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		A80AE98229ECC7655CA969AD /* XieJian.app */ = {
 			isa = PBXFileReference;
@@ -274,85 +274,85 @@
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = SymbolsView.swift;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		BB66E9F6F5766C93E1866CDB /* Keyboard.entitlements */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = text.plist.entitlements;
 			path = Keyboard.entitlements;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		BE3B6461C3C6A573F73306AE /* KeyButton.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = KeyButton.swift;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		C22D8EFB532D89E31D8CD8F5 /* UserLearning.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = UserLearning.swift;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		C7F0C5CB2F517CA8EB374A6B /* Fuzzy.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = Fuzzy.swift;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		CC66A755D27CE6C4AB0D3E3A /* AboutView.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = AboutView.swift;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		D2D446F5ADA74526945B8E7F /* Segmentation.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = Segmentation.swift;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		D35EC48B6F8BFCC8DF5C8E6B /* Assets.xcassets */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = folder.assetcatalog;
 			path = Assets.xcassets;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		D41E403BFACDDDE75B7503FC /* ContentView.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = ContentView.swift;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		D938F914BE3CDBDD54B3BD9B /* SettingsStore.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = SettingsStore.swift;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		D96F982AABE801F9057C874D /* XieJianApp.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = XieJianApp.swift;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		DC6D78D433244F78466AB265 /* SettingsView.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = SettingsView.swift;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		EAC569584FE96088EA8DFE16 /* XieJian.entitlements */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = text.plist.entitlements;
 			path = XieJian.entitlements;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		F7408FA1AF899F069A48A14E /* README.md */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = text;
 			path = README.md;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 /* End PBXFileReference section */
 
@@ -383,7 +383,7 @@
 			)
 			;
 			path = Views;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		518DA81DB9B99529C0C0AEBE /* XieJian */ = {
 			isa = PBXGroup;
@@ -396,7 +396,7 @@
 				A0A5B4999829F17264889B28 /* codemagic.yaml */,
 			)
 			;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		547D009064F7C3F13BEF3460 /* Products */ = {
 			isa = PBXGroup;
@@ -405,7 +405,7 @@
 				518FA5C12B4FB0567FD541E1 /* XieJianKeyboard.appex */,
 			)
 			;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		6A95F3913BE293AA9A903994 /* Views */ = {
 			isa = PBXGroup;
@@ -417,7 +417,7 @@
 			)
 			;
 			path = Views;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		7B86E98FA2B577A7016EB9C3 /* Engine */ = {
 			isa = PBXGroup;
@@ -432,7 +432,7 @@
 			)
 			;
 			path = Engine;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		82CF2A43A7100F086D7FCFDD /* App */ = {
 			isa = PBXGroup;
@@ -446,7 +446,7 @@
 			)
 			;
 			path = App;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		DD131EC962237671D266DB34 /* Models */ = {
 			isa = PBXGroup;
@@ -455,7 +455,7 @@
 			)
 			;
 			path = Models;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 		FDDAF4E081FF1FD33978249A /* Keyboard */ = {
 			isa = PBXGroup;
@@ -468,7 +468,7 @@
 			)
 			;
 			path = Keyboard;
-			sourceTree = <group>;
+			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 

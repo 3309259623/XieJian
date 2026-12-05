@@ -157,6 +157,14 @@ Codemagic 构建 #3，16 个测试 15 个过，唯一失败 `testFuzzyCounterpar
 音节；但 `Fuzzy.swift` 的设计是 counterpart 只做字面对换（返回 "lg"），
 由 `variants` 按音节表过滤非法变体。已按设计改测试：断言 counterpart
 返回 "lg"，并断言 `variants(of: "ng", ...)` 里不含 "lg"。实现没动。
+15. **工程文件 `sourceTree = <group>;` 没加引号，Xcode 打不开工程**
+（2026-12-06 Codemagic 构建 #4，`Archive` 步骤：`Unable to read project
+'XieJian.xcodeproj' ... not a valid property list`）：OpenStep plist 里
+`<group>` 不是合法裸字符串，必须写成 `"<group>"`。生成脚本
+`Tools/gen-project.py` 的 `q()` 本来会给含特殊字符的值加引号，但
+`fileref`/`group` 两处直接把 `"<group>"` 当裸值塞进去了，38 处全错。
+已修脚本并重新生成 pbxproj（diff 只有这 38 行加引号），再用手写解析器
+全量校验：零非法字符、2339 个 token 全部消费、rootObject 有效。
 
 ## 4. 已验证的事
 
